@@ -441,13 +441,27 @@ QJsonObject ConfigStore::merge(const QJsonObject &user, const QJsonObject &defau
             QJsonArray items = mergedOS.value(category).toArray();
             for (int i = 0; i < items.size(); ++i) {
                 QJsonObject item = items.at(i).toObject();
+                bool existed = false;
                 for (const QJsonValue &existing : userOS.value(category).toArray()) {
                     const QJsonObject old = existing.toObject();
                     if (old.value("name") != item.value("name")) continue;
+                    existed = true;
                     for (const QString &field : {QStringLiteral("match_first"), QStringLiteral("is_set")})
                         if (old.contains(field)) item.insert(field, old.value(field));
                     if (!old.value("path").toString().isEmpty()) item.insert("path", old.value("path"));
                     break;
+                }
+                if (!existed) {
+                    // A newly shipped application must not take over a protocol whose
+                    // default the user already has; keep their existing choice.
+                    QJsonArray kept;
+                    for (const QJsonValue &protocol : item.value("match_first").toArray()) {
+                        bool taken = false;
+                        for (const QJsonValue &other : userOS.value(category).toArray())
+                            if (other.toObject().value("match_first").toArray().contains(protocol)) { taken = true; break; }
+                        if (!taken) kept.append(protocol);
+                    }
+                    item.insert("match_first", kept);
                 }
                 items.replace(i, item);
             }

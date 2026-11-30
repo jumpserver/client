@@ -1,6 +1,6 @@
 {
   "filename": "Jumpserve Clients Config",
-  "version": 9,
+  "version": 10,
   "windowBounds": {
     "width": 1280,
     "height": 800
@@ -608,6 +608,27 @@
     ],
     "filetransfer": [
       {
+        "name": "terminal",
+        "display_name": "Terminal",
+        "protocol": [
+          "sftp"
+        ],
+        "comment": {
+          "zh": "Terminal是MacOS操作系统上的虚拟终端应用软件，位于“实用工具”文件夹内。",
+          "en": "Terminal is a virtual terminal application software on the MacOS operating system, located in the \"Utilities\" folder."
+        },
+        "download_url": "",
+        "type": "filetransfer",
+        "path": "Terminal",
+        "arg_format": "{protocol} {username}@{host} -p {port} -P {value}",
+        "match_first": [
+          "sftp"
+        ],
+        "is_internal": true,
+        "is_default": true,
+        "is_set": true
+      },
+      {
         "name": "iterm",
         "display_name": "iTerm2",
         "protocol": [
@@ -621,9 +642,7 @@
         "type": "filetransfer",
         "path": "iTerm2",
         "arg_format": "{protocol} {username}@{host} -p {port} -P {value}",
-        "match_first": [
-          "sftp"
-        ],
+        "match_first": [],
         "is_internal": true,
         "is_default": false,
         "is_set": false

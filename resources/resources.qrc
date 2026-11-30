@@ -1,5 +1,5 @@
 <RCC><qresource prefix="/">
-<file alias="config.json">config.json</file>
+<file alias="config.json">../go-client/config.json</file>
 <file alias="icon.ico">icon.ico</file>
 <file alias="icon.png">icon.png</file>
 <file alias="icons/browser.png">icons/browser.png</file>
