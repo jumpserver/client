@@ -197,6 +197,9 @@ func init() {
 	sshCmd.PersistentFlags().StringP("port", "p", "22", "ssh port")
 	sshCmd.PersistentFlags().StringP("password", "P", "", "ssh password")
 	sshCmd.PersistentFlags().StringP("identity", "i", "", "identity_file")
+	// With subcommands registered (sftp), cobra would reject the legacy
+	// `client ssh user@host ...` form where "ssh" is just a positional arg.
+	sshCmd.Args = cobra.ArbitraryArgs
 }
 
 func main() {
