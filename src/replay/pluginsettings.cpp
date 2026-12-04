@@ -73,10 +73,10 @@ struct PluginSettings::Private {
     layout->addWidget(progressRow);
     auto *buttons = new QHBoxLayout;
     buttons->setSpacing(10);
+    buttons->addStretch();
     buttons->addWidget(install);
     buttons->addWidget(import);
     buttons->addWidget(cancel);
-    buttons->addStretch();
     layout->addLayout(buttons);
     QObject::connect(cancel, &QPushButton::clicked, widget, [this] { task.cancel(); });
     const auto start = [this](const QString &archive) {
