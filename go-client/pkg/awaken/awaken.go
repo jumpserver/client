@@ -169,11 +169,11 @@ func (r *Rouse) HandleSSH(appConfig *config.AppConfig) {
 }
 
 func (r *Rouse) HandleDB(appConfig *config.AppConfig) {
-	cmd := handleDB(r, appConfig)
-	if cmd != nil {
+	cmd, err := handleDB(r, appConfig)
+	if err != nil {
+		reportError(err.Error())
+	} else if cmd != nil {
 		runApplication(cmd, "database")
-	} else {
-		reportError("No database application configured or found")
 	}
 }
 

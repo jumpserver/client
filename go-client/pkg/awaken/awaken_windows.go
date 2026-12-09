@@ -327,7 +327,7 @@ func handleSSH(r *Rouse, cfg *config.AppConfig) *exec.Cmd {
 	}
 }
 
-func handleDB(r *Rouse, cfg *config.AppConfig) *exec.Cmd {
+func handleDB(r *Rouse, cfg *config.AppConfig) (*exec.Cmd, error) {
 	var appItem *config.AppItem
 	appLst := cfg.Windows.Databases
 	for _, app := range appLst {
@@ -337,13 +337,12 @@ func handleDB(r *Rouse, cfg *config.AppConfig) *exec.Cmd {
 		}
 	}
 	if appItem == nil {
-		return nil
+		return nil, fmt.Errorf("No database application configured or found")
 	}
 	appPath := appItem.Path
 	if !appItem.IsInternal {
 		if err := validateAppPath(appItem.Path); err != nil {
-			global.LOG.Error(err.Error())
-			return nil
+			return nil, fmt.Errorf("No database application configured or found: %w", err)
 		}
 	}
 
@@ -386,8 +385,7 @@ func handleDB(r *Rouse, cfg *config.AppConfig) *exec.Cmd {
 		global.LOG.Error(filePath)
 		err := ioutil.WriteFile(filePath, bjson, os.ModePerm)
 		if err != nil {
-			global.LOG.Error(err.Error())
-			return nil
+			return nil, fmt.Errorf("Failed to write database client configuration: %w", err)
 		}
 		connectMap["config_file"] = currentPath
 
@@ -400,14 +398,16 @@ func handleDB(r *Rouse, cfg *config.AppConfig) *exec.Cmd {
 		commands := getCommandFromArgs(connectMap, appItem.ArgFormat)
 		if strings.Contains(commands, "*") {
 			commands := strings.Split(commands, "*")
-			return exec.Command(appPath, commands...)
+			return exec.Command(appPath, commands...), nil
 		} else {
 			commands := strings.Split(commands, " ")
-			return exec.Command(appPath, commands...)
+			return exec.Command(appPath, commands...), nil
 		}
 	} else {
 		autoit.LoadAuto()
-		autoit.Run(appPath)
+		if autoit.Run(appPath) == 0 {
+			return nil, fmt.Errorf("Failed to start database application with AutoIt")
+		}
 		for _, item := range appItem.AutoIt {
 			time.Sleep(300 * time.Millisecond)
 			switch item.Cmd {
@@ -460,7 +460,7 @@ func handleDB(r *Rouse, cfg *config.AppConfig) *exec.Cmd {
 				autoit.Send(item.Element)
 			}
 		}
-		return exec.Command("")
+		return nil, nil
 	}
 }
 

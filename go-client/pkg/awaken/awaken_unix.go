@@ -4,6 +4,7 @@
 package awaken
 
 import (
+	"errors"
 	"go-client/pkg/config"
 	"os/exec"
 )
@@ -23,9 +24,12 @@ func handleSSH(r *Rouse, cfg *config.AppConfig) *exec.Cmd {
 	return cmd
 }
 
-func handleDB(r *Rouse, cfg *config.AppConfig) *exec.Cmd {
+func handleDB(r *Rouse, cfg *config.AppConfig) (*exec.Cmd, error) {
 	cmd := awakenDBCommand(r, cfg)
-	return cmd
+	if cmd == nil {
+		return nil, errors.New("No database application configured or found")
+	}
+	return cmd, nil
 }
 
 func handleCommand(r *Rouse, cfg *config.AppConfig) *exec.Cmd {
