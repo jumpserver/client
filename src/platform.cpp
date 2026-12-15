@@ -19,6 +19,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QSysInfo>
+#include <QTemporaryFile>
 #include <QTimer>
 #include <QHostAddress>
 #include <QRegularExpression>
@@ -48,6 +49,67 @@ namespace {
 constexpr qint64 MaximumMessage = 1024 * 1024;
 const char *CredentialService = "com.jumpserver.client.auth";
 void setError(QString *error, const QString &message) { if (error) *error = message; }
+#ifdef Q_OS_WIN
+std::wstring windowsFilePath(const QString &path) {
+    const QString native = QDir::toNativeSeparators(QDir::cleanPath(path));
+    if (native.startsWith(QStringLiteral("\\\\?\\"))) return native.toStdWString();
+    if (native.startsWith(QStringLiteral("\\\\")))
+        return (QStringLiteral("\\\\?\\UNC\\") + native.mid(2)).toStdWString();
+    return (QStringLiteral("\\\\?\\") + native).toStdWString();
+}
+
+bool windowsSharingViolation(DWORD error) {
+    return error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION;
+}
+
+bool windowsFileBlocksReplacement(const std::wstring &path) {
+    const HANDLE handle = CreateFileW(path.c_str(), DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return windowsSharingViolation(GetLastError());
+    CloseHandle(handle);
+    return false;
+}
+
+bool saveWindowsConfig(const QString &path, const QByteArray &bytes, QString *error) {
+    const QFileInfo existing(path);
+    QString target = existing.absoluteFilePath();
+    if (existing.isSymLink()) {
+        const QString resolved = existing.canonicalFilePath();
+        target = resolved.isEmpty() ? existing.symLinkTarget() : resolved;
+    }
+
+    QString temporaryPath;
+    {
+        QTemporaryFile file(target + QStringLiteral(".XXXXXX"));
+        if (!file.open() || file.write(bytes) != bytes.size() || !file.flush()) {
+            setError(error, file.errorString());
+            return false;
+        }
+        temporaryPath = file.fileName();
+        file.setAutoRemove(false);
+    }
+
+    constexpr unsigned long retryDelayMs = 50;
+    constexpr int maxAttempts = 4;
+    const auto source = windowsFilePath(temporaryPath);
+    const auto destination = windowsFilePath(target);
+    DWORD failure = ERROR_SUCCESS;
+    for (int attempt = 1; attempt <= maxAttempts; ++attempt) {
+        if (MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            return true;
+        failure = GetLastError();
+        if (attempt == maxAttempts) break;
+        const bool shared = windowsSharingViolation(failure) ||
+            (failure == ERROR_ACCESS_DENIED &&
+             (windowsFileBlocksReplacement(destination) || windowsFileBlocksReplacement(source)));
+        if (!shared) break;
+        QThread::msleep(retryDelayMs);
+    }
+    QFile::remove(temporaryPath);
+    setError(error, qt_error_string(int(failure)));
+    return false;
+}
+#endif
 #ifdef Q_OS_MACOS
 CFMutableDictionaryRef credentialQuery(const QString &key) {
     auto query = CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks,
@@ -473,12 +535,16 @@ QJsonObject ConfigStore::merge(const QJsonObject &user, const QJsonObject &defau
 }
 bool ConfigStore::save(const QJsonObject &config) {
     if (!QDir().mkpath(QFileInfo(path_).absolutePath())) { error_ = tr("无法创建应用配置目录"); return false; }
+    const QByteArray bytes = QJsonDocument(config).toJson(QJsonDocument::Indented);
+#ifdef Q_OS_WIN
+    return saveWindowsConfig(path_, bytes, &error_);
+#else
     QSaveFile file(path_);
     if (!file.open(QIODevice::WriteOnly)) { error_ = file.errorString(); return false; }
     file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-    const QByteArray bytes = QJsonDocument(config).toJson(QJsonDocument::Indented);
     if (file.write(bytes) != bytes.size() || !file.commit()) { error_ = file.errorString(); return false; }
     return true;
+#endif
 }
 bool ConfigStore::load(QJsonObject &config) {
     error_.clear();
@@ -510,7 +576,9 @@ bool ConfigStore::load(QJsonObject &config) {
         return save(config);
     }
     if (!file.open(QIODevice::ReadOnly)) { error_ = file.errorString(); return false; }
-    const auto doc = QJsonDocument::fromJson(file.readAll(), &parseError);
+    const QByteArray bytes = file.readAll();
+    file.close();
+    const auto doc = QJsonDocument::fromJson(bytes, &parseError);
     if (parseError.error != QJsonParseError::NoError || !doc.isObject() || !doc.object().value(platformKey()).isObject()) {
         // A corrupt existing file must remain recoverable, never overwrite it silently.
         error_ = tr("现有应用配置损坏，请备份并修复：%1").arg(path_); return false;

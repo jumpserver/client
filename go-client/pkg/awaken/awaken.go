@@ -5,13 +5,13 @@ import (
 	"go-client/global"
 	"go-client/pkg/appdata"
 	"go-client/pkg/config"
-	"io/ioutil"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 /*{
@@ -106,15 +106,38 @@ func runApplication(cmd *exec.Cmd, name string) {
 	}
 }
 
-func removeCurRdpVncFile() {
-	re := regexp.MustCompile(`(?i)\.(rdp|vncpaxx)$`)
-	dir, _ := appdata.Directory()
-	rd, _ := ioutil.ReadDir(dir)
-	for _, v := range rd {
-		if !v.IsDir() && re.MatchString(v.Name()) {
-			os.Remove(filepath.Join(dir, v.Name()))
+const rdpFileRetention = 24 * time.Hour
+
+var generatedRDPFile = regexp.MustCompile(`^osm-rdp-[0-9]+\.rdp$`)
+
+func removeExpiredRDPFiles(dir string) {
+	entries, _ := os.ReadDir(dir)
+	cutoff := time.Now().Add(-rdpFileRetention)
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !generatedRDPFile.MatchString(entry.Name()) {
+			continue
+		}
+		if info, err := entry.Info(); err == nil && info.ModTime().Before(cutoff) {
+			_ = os.Remove(filepath.Join(dir, entry.Name()))
 		}
 	}
+}
+
+func writeRDPFile(dir, content string) (string, error) {
+	file, err := os.CreateTemp(dir, "osm-rdp-*.rdp")
+	if err != nil {
+		return "", err
+	}
+	_, writeErr := file.WriteString(content)
+	closeErr := file.Close()
+	if writeErr == nil {
+		writeErr = closeErr
+	}
+	if writeErr != nil {
+		_ = os.Remove(file.Name())
+		return "", writeErr
+	}
+	return file.Name(), nil
 }
 
 func applyDBXProtocol(connectMap map[string]string, appName, protocol string) {
@@ -132,14 +155,19 @@ func applyDBXProtocol(connectMap map[string]string, appName, protocol string) {
 }
 
 func (r *Rouse) HandleRDP(appConfig *config.AppConfig) {
-	removeCurRdpVncFile()
-	fileName, _ := url.QueryUnescape(r.File.Name)
-	replacer := strings.NewReplacer(" ", "", ":", "_", "-", "_")
-	dir, _ := appdata.Directory()
-	filePath := filepath.Join(dir, replacer.Replace(fileName)+".rdp")
-	err := ioutil.WriteFile(filePath, []byte(r.Content), os.ModePerm)
+	dir, err := appdata.Directory()
 	if err != nil {
-		reportError(err.Error())
+		reportErrorf("Failed to locate RDP configuration directory: %v", err)
+		return
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		reportErrorf("Failed to create RDP configuration directory: %v", err)
+		return
+	}
+	removeExpiredRDPFiles(dir)
+	filePath, err := writeRDPFile(dir, r.Content)
+	if err != nil {
+		reportErrorf("Failed to write RDP connection file: %v", err)
 		return
 	}
 	cmd := handleRDP(r, filePath, appConfig)
