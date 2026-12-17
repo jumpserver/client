@@ -1,4 +1,4 @@
-name: Isolated glibc 2.28 WebKit probe
+name: Isolated glibc WebKit package-source probe
 on:
   push:
     branches: [ci-probe-glibc228-20261217]
@@ -8,61 +8,41 @@ concurrency:
   group: isolated-glibc228-probe-20261217
   cancel-in-progress: false
 jobs:
-  webkit:
-    name: WebKitGTK 4.1 on Rocky 8 (${{ matrix.arch }})
+  package-sources:
+    name: ${{ matrix.distro }} (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 12
+    timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {arch: amd64, runner: ubuntu-24.04}
-          - {arch: arm64, runner: ubuntu-24.04-arm}
+          - {distro: Ubuntu-20.04, image: ubuntu:20.04, arch: amd64, runner: ubuntu-24.04}
+          - {distro: Ubuntu-20.04, image: ubuntu:20.04, arch: arm64, runner: ubuntu-24.04-arm}
+          - {distro: Debian-11, image: debian:bullseye-slim, arch: amd64, runner: ubuntu-24.04}
+          - {distro: Debian-11, image: debian:bullseye-slim, arch: arm64, runner: ubuntu-24.04-arm}
     steps:
-      - name: Check dependency and open a synthetic WebKit window
+      - name: Query and simulate installation with distro package sources only
         shell: bash
         run: |
           set -euo pipefail
-          docker run --rm -i --platform linux/${{ matrix.arch }} quay.io/rockylinux/rockylinux:8.10 /bin/bash -s <<'SCRIPT'
+          docker run --rm -i --platform linux/${{ matrix.arch }} ${{ matrix.image }} bash -s <<'SCRIPT'
           set -euo pipefail
           uname -m
           baseline="$(getconf GNU_LIBC_VERSION)"
           echo "Runtime baseline: $baseline"
-          test "$baseline" = "glibc 2.28"
-          dnf -q --enablerepo=powertools makecache
-          for dep in 'pkgconfig(webkit2gtk-4.1)' 'pkgconfig(webkit2gtk-4.0)' 'pkgconfig(libsoup-3.0)'; do
-            echo "-- $dep"
-            dnf -q --enablerepo=powertools repoquery --whatprovides "$dep"
+          test "$baseline" = "glibc 2.31"
+          dpkg --print-architecture
+          cat /etc/apt/sources.list 2>/dev/null || true
+          apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=2 update
+          for p in libwebkit2gtk-4.1-dev libwebkit2gtk-4.1-0 libsoup-3.0-dev libwebkit2gtk-4.0-dev; do
+            echo "CHECK $p"
+            apt-cache policy "$p" 2>/dev/null || true
+            apt-cache show "$p" 2>/dev/null | grep -m4 -E '^(Package|Version|Depends):' || true
           done
-          dnf -y --enablerepo=powertools install 'pkgconfig(webkit2gtk-4.1)' gcc pkgconf-pkg-config xorg-x11-server-Xvfb xorg-x11-xauth
-          pkg-config --modversion webkit2gtk-4.1
-          pkg-config --atleast-version=2.40 webkit2gtk-4.1
-          cd /tmp
-          cat > webkit-probe.c <<'C'
-          #include <gtk/gtk.h>
-          #include <webkit2/webkit2.h>
-          static int rc = 1;
-          static void loaded(WebKitWebView *view, WebKitLoadEvent event, gpointer data) {
-            if (event != WEBKIT_LOAD_FINISHED) return;
-            const char *title = webkit_web_view_get_title(view);
-            if (g_strcmp0(title, "CI probe") == 0) {
-              g_print("PASS: WebKit rendered the synthetic page.\n");
-              rc = 0;
-            }
-            gtk_main_quit();
-          }
-          int main(int argc, char **argv) {
-            if (!gtk_init_check(&argc, &argv)) return 2;
-            GtkWidget *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-            GtkWidget *view = webkit_web_view_new();
-            gtk_container_add(GTK_CONTAINER(window), view);
-            g_signal_connect(view, "load-changed", G_CALLBACK(loaded), NULL);
-            gtk_widget_show_all(window);
-            webkit_web_view_load_html(WEBKIT_WEB_VIEW(view), "<title>CI probe</title><p>Local fixture</p>", NULL);
-            gtk_main();
-            return rc;
-          }
-          C
-          gcc webkit-probe.c -o webkit-probe $(pkg-config --cflags --libs webkit2gtk-4.1)
-          timeout 60s su -s /bin/bash nobody -c 'HOME=/tmp xvfb-run -a /tmp/webkit-probe'
+          if apt-get -s install libwebkit2gtk-4.1-dev; then
+            echo 'RESULT: 4.1 development package resolves on this distro; rendering is not tested.'
+          else
+            echo 'RESULT: 4.1 development package does not resolve from the tested distro repositories.'
+            exit 3
+          fi
           SCRIPT
