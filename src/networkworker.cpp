@@ -30,8 +30,11 @@ void NetworkWorker::send(QNetworkRequest request, QByteArray method, QByteArray 
         completion(result);
         return;
     }
+    // The first Windows TLS handshake can block on certificate revocation for
+    // longer than 30s; the result is cached and later requests finish quickly.
+    // 180s still fits inside the 5-minute login deadline.
     sendResolved(request, method, body, proxies, generation, std::move(completion),
-                 QDeadlineTimer(30000), independent);
+                 QDeadlineTimer(180000), independent);
 }
 
 void NetworkWorker::sendResolved(QNetworkRequest request, QByteArray method, QByteArray body,
