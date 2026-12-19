@@ -9,6 +9,7 @@
 class AppService;
 class ConfigStore;
 class Launcher;
+class SettingsDialog;
 class QComboBox;
 class QDialog;
 class QLabel;
@@ -27,6 +28,7 @@ public:
   MainWindow(AppService *, ConfigStore *, Launcher *,
              QWidget *parent = nullptr);
   void handleUrl(const QString &rawUrl);
+  void prepareForQuit();
 public slots:
   void showSettings();
 signals:
@@ -71,6 +73,7 @@ private:
   ConfigStore *m_config;
   Launcher *m_launcher;
   QDialog *m_approvalDialog = nullptr;
+  SettingsDialog *m_settingsDialog = nullptr;
   QWidget *m_featureGuide = nullptr;
   Replay::Window *m_replayWindow = nullptr;
   Replay::TranscodeWindow *m_transcodeWindow = nullptr;
@@ -107,6 +110,6 @@ private:
   ConnectionProgress m_connectionProgress = ConnectionProgress::Idle;
   bool m_editOnly = false, m_methodsLoaded = false, m_loading = false,
        m_connectionInFlight = false, m_collapsed = false, m_restoring = false,
-       m_forceConnectionDialog = false;
+       m_forceConnectionDialog = false, m_quitting = false;
   int m_offset = 0, m_count = 0;
 };

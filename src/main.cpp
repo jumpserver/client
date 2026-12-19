@@ -8,6 +8,7 @@
 #include "protocol_events.h"
 #endif
 #include <QApplication>
+#include <QDialog>
 #include <QFileOpenEvent>
 #include <QFile>
 #include <QFileInfo>
@@ -16,6 +17,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPointer>
 #include <QSettings>
 #include <QSystemTrayIcon>
 #include <QTimer>
@@ -49,12 +51,36 @@ public:
     using QApplication::QApplication;
     std::function<void(QString)> openUrl;
     std::function<void()> onActivate;
+    std::function<void()> onPrepareQuit;
     QStringList queued;
     void receiveUrl(const QString &url) {
         protocolLog(openUrl ? "URL received: routing" : "URL received: queued");
         if (openUrl) openUrl(url); else queued.append(url);
     }
+    void prepareQuit() {
+        if (m_quitting) return;
+        m_quitting = true;
+        if (onPrepareQuit) onPrepareQuit();
+        QList<QPointer<QDialog>> dialogs;
+        for (QWidget *widget : QApplication::topLevelWidgets())
+            if (auto *dialog = qobject_cast<QDialog *>(widget);
+                dialog && dialog->isVisible())
+                dialogs.append(dialog);
+        for (const auto &dialog : dialogs)
+            if (dialog) dialog->reject();
+    }
+    void requestQuit() {
+        prepareQuit();
+        QTimer::singleShot(0, this, [] { QCoreApplication::quit(); });
+    }
     bool event(QEvent *event) override {
+        if (event->type() == QEvent::Quit) {
+            prepareQuit();
+            const bool handled = QApplication::event(event);
+            if (event->isAccepted())
+                QTimer::singleShot(0, this, [] { QCoreApplication::quit(); });
+            return handled;
+        }
         if (event->type() == QEvent::ApplicationActivate && onActivate)
             onActivate();
         if (event->type() == QEvent::FileOpen) {
@@ -67,6 +93,8 @@ public:
         }
         return QApplication::event(event);
     }
+private:
+    bool m_quitting = false;
 };
 
 int main(int argc, char **argv)
@@ -124,6 +152,7 @@ int main(int argc, char **argv)
     AppService service;
     Launcher launcher;
     MainWindow window(&service, &config, &launcher);
+    app.onPrepareQuit = [&window] { window.prepareForQuit(); };
     auto raiseWindow = [&window] {
         if (window.windowState().testFlag(Qt::WindowMinimized))
             window.showNormal();
@@ -169,7 +198,7 @@ int main(int argc, char **argv)
     auto *close = appMenu->addAction(text("关闭窗口", "Close window"), &window, &QWidget::close);
     close->setShortcut(QKeySequence::Close);
     auto *minimize = appMenu->addAction(text("最小化", "Minimize"), &window, &QWidget::showMinimized);
-    auto *quit = appMenu->addAction(text("退出", "Quit"), &app, &QCoreApplication::quit);
+    auto *quit = appMenu->addAction(text("退出", "Quit"), &app, &ClientApplication::requestQuit);
     quit->setShortcut(QKeySequence::Quit);
     quit->setMenuRole(QAction::QuitRole);
     QSystemTrayIcon tray(QIcon(":/icons/icon.png"));
@@ -177,7 +206,7 @@ int main(int argc, char **argv)
     auto *trayShow = trayMenu.addAction(text("显示窗口", "Show window"), &window, raiseWindow);
     auto *traySettings = trayMenu.addAction(text("设置", "Settings"), &window, &MainWindow::showSettings);
     trayMenu.addSeparator();
-    auto *trayQuit = trayMenu.addAction(text("退出", "Quit"), &app, &QCoreApplication::quit);
+    auto *trayQuit = trayMenu.addAction(text("退出", "Quit"), &app, &ClientApplication::requestQuit);
     QObject::connect(&window, &MainWindow::preferencesChanged, &window, [&] {
         settings->setText(text("设置", "Settings"));
         about->setText(text("关于", "About"));

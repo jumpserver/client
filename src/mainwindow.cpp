@@ -2060,6 +2060,7 @@ void MainWindow::showError(const QString &message, bool statusOnly) {
 void MainWindow::showSettings() {
   openSettings(false);
 }
+void MainWindow::prepareForQuit() { m_quitting = true; }
 void MainWindow::showOfflineReplay(const QString &path) {
   // Qt 5.11 multimedia widgets can keep a stale native surface after a
   // hidden dialog is shown again. Recreate the lightweight player window on
@@ -2085,16 +2086,23 @@ void MainWindow::showReplayTranscode() {
   m_transcodeWindow->activateWindow();
 }
 void MainWindow::openSettings(bool replayPlugin) {
-  SettingsDialog dialog(m_config, m_version, this);
-  if (replayPlugin) dialog.selectReplayPlugin();
-  connect(&dialog, &SettingsDialog::preferencesChanged, this, [this] {
-    ClientTheme::apply();
-    retranslateUi();
-    m_service->applyProxy();
-    emit preferencesChanged();
-  });
-  dialog.exec();
-  if (m_transcodeWindow) m_transcodeWindow->retranslate();
+  if (!m_settingsDialog) {
+    m_settingsDialog = new SettingsDialog(m_config, m_version, this);
+    m_settingsDialog->setModal(false);
+    connect(m_settingsDialog, &SettingsDialog::preferencesChanged, this, [this] {
+      ClientTheme::apply();
+      retranslateUi();
+      m_service->applyProxy();
+      emit preferencesChanged();
+    });
+    connect(m_settingsDialog, &QDialog::finished, this, [this] {
+      if (m_transcodeWindow) m_transcodeWindow->retranslate();
+    });
+  }
+  if (replayPlugin) m_settingsDialog->selectReplayPlugin();
+  m_settingsDialog->show();
+  m_settingsDialog->raise();
+  m_settingsDialog->activateWindow();
 }
 void MainWindow::handleUrl(const QString &rawUrl) {
   if (!rawUrl.startsWith("jms://", Qt::CaseInsensitive))
@@ -2109,12 +2117,15 @@ void MainWindow::handleUrl(const QString &rawUrl) {
 }
 void MainWindow::closeEvent(QCloseEvent *event) {
   QSettings().setValue("window/geometry", saveGeometry());
-  if (QSettings().value("general/closeAction", "quit").toString() == "tray" &&
+  if (!m_quitting &&
+      QSettings().value("general/closeAction", "quit").toString() == "tray" &&
       QSystemTrayIcon::isSystemTrayAvailable()) {
     event->ignore();
+    if (m_settingsDialog) m_settingsDialog->hide();
     hide();
     return;
   }
+  if (m_settingsDialog) m_settingsDialog->close();
   m_service->cancelLogin();
   QMainWindow::closeEvent(event);
 }

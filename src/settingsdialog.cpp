@@ -221,7 +221,7 @@ SettingsDialog::SettingsDialog(ConfigStore *config, const QJsonValue &version,
                                     bool stretch = false, bool scrollable = true) {
     const QString title = text(titleZh, titleEn);
     const QString description = text(descriptionZh, descriptionEn);
-    auto *page = new QWidget;
+    auto *page = new QFrame;
     page->setObjectName("settingsPage");
     auto *pageLayout = new QVBoxLayout(page);
     pageLayout->setContentsMargins(28, 26, 28, 28);
@@ -499,22 +499,24 @@ SettingsDialog::SettingsDialog(ConfigStore *config, const QJsonValue &version,
     });
   }
   auto *apps = new QFrame;
+  apps->setObjectName("applicationSurface");
   auto *al = new QHBoxLayout(apps);
-  al->setContentsMargins(0, 0, 0, 0);
+  al->setContentsMargins(8, 8, 8, 8);
   al->setSpacing(0);
   addPage(apps, "本地应用", "Applications",
           "先选择连接协议，再为它指定默认客户端或已安装的应用。",
           "Pick a connection protocol, then choose its default client or point to an installed application.",
           true, false);
   const QJsonObject platformApplications = m_config->applications();
-  auto *protocolColumn = new QWidget(apps);
+  auto *protocolColumn = new QFrame(apps);
   protocolColumn->setObjectName("settingsProtocolColumn");
   auto *pc = new QVBoxLayout(protocolColumn);
-  pc->setContentsMargins(10, 10, 10, 10);
+  pc->setContentsMargins(10, 2, 10, 10);
   pc->setSpacing(1);
   m_protocolGroup = new QButtonGroup(protocolColumn);
   m_protocolGroup->setExclusive(true);
   QPushButton *firstProtocol = nullptr;
+  bool firstSection = true;
   for (const auto &section : protocolSections()) {
     const QJsonArray items =
         platformApplications.value(section.category).toArray();
@@ -531,7 +533,8 @@ SettingsDialog::SettingsDialog(ConfigStore *config, const QJsonValue &version,
     if (protocols.isEmpty())
       continue;
     auto *heading = new QHBoxLayout;
-    heading->setContentsMargins(8, 8, 0, 1);
+    heading->setContentsMargins(8, firstSection ? 0 : 8, 0, 1);
+    firstSection = false;
     heading->setSpacing(6);
     auto *headingIcon = new QLabel(protocolColumn);
     headingIcon->setFixedSize(14, 14);
@@ -566,10 +569,12 @@ SettingsDialog::SettingsDialog(ConfigStore *config, const QJsonValue &version,
   pc->addStretch();
   auto *protocolScroll = new QScrollArea(apps);
   protocolScroll->setObjectName("applicationProtocols");
+  protocolScroll->setAttribute(Qt::WA_StyledBackground);
   protocolScroll->setFrameShape(QFrame::NoFrame);
   protocolScroll->setWidgetResizable(true);
   protocolScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   protocolScroll->setWidget(protocolColumn);
+  protocolScroll->viewport()->setAutoFillBackground(false);
   protocolScroll->setFixedWidth(190);
   al->addWidget(protocolScroll);
   auto *cardHost = new QWidget;
@@ -587,10 +592,12 @@ SettingsDialog::SettingsDialog(ConfigStore *config, const QJsonValue &version,
   ch->addStretch();
   auto *cardScroll = new QScrollArea(apps);
   cardScroll->setObjectName("applicationCardScroll");
+  cardScroll->setAttribute(Qt::WA_StyledBackground);
   cardScroll->setFrameShape(QFrame::NoFrame);
   cardScroll->setWidgetResizable(true);
   cardScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   cardScroll->setWidget(cardHost);
+  cardScroll->viewport()->setAutoFillBackground(false);
   al->addWidget(cardScroll, 1);
   if (firstProtocol)
     firstProtocol->setChecked(true);
@@ -835,62 +842,82 @@ QWidget *SettingsDialog::applicationCard(const QJsonObject &item,
           });
   titleRow->addWidget(toggle, 0, Qt::AlignTop);
   info->addLayout(titleRow);
-  auto *pathRow = new QHBoxLayout;
-  pathRow->setSpacing(6);
-  auto *chip = new ClientTheme::ElidedLabel(
-      managedPath ? text("无需配置", "Managed automatically")
-                  : (path.isEmpty() ? QStringLiteral("-") : path),
-      card);
-  chip->setObjectName("applicationPath");
-  chip->setProperty("role", "appPath");
-  chip->setContentsMargins(8, 3, 8, 3);
-  chip->setFixedHeight(24);
-  chip->setMaximumWidth(360);
-  chip->setToolTip(managedPath
-                       ? text("此客户端无需指定程序路径。",
-                              "This client does not require a program path.")
-                       : path);
-  pathRow->addWidget(chip, 1);
-  if (!managedPath && !path.isEmpty()) {
-    auto *copy = new QToolButton(card);
-    copy->setObjectName("applicationCopyPath");
-    copy->setAutoRaise(true);
-    copy->setCursor(Qt::PointingHandCursor);
-    copy->setIconSize(QSize(14, 14));
-    copy->setFixedSize(20, 20);
-    copy->setIcon(ClientTheme::icon("copy"));
-    copy->setToolTip(text("复制路径", "Copy path"));
-    copy->setAccessibleName(copy->toolTip());
-    pathRow->addWidget(copy, 0, Qt::AlignVCenter);
-    connect(copy, &QToolButton::clicked, this, [this, copy, path] {
-      QApplication::clipboard()->setText(path);
-      copy->setIcon(ClientTheme::icon("check"));
-      QTimer::singleShot(1200, copy, [copy] {
-        copy->setIcon(ClientTheme::icon("copy"));
+  constexpr int appRowHeight = 28;
+  if (managedPath) {
+    auto *chip = new ClientTheme::ElidedLabel(
+        text("无需配置", "Managed automatically"), card);
+    chip->setObjectName("applicationPath");
+    chip->setProperty("role", "appPath");
+    chip->setContentsMargins(8, 0, 8, 0);
+    chip->setFixedHeight(appRowHeight);
+    chip->setToolTip(text("此客户端无需指定程序路径。",
+                          "This client does not require a program path."));
+    info->addWidget(chip);
+  } else {
+    auto *pathRow = new QHBoxLayout;
+    pathRow->setSpacing(8);
+    auto *pathField = new QFrame(card);
+    pathField->setObjectName("applicationPathField");
+    pathField->setFixedHeight(appRowHeight);
+    auto *fieldLayout = new QHBoxLayout(pathField);
+    fieldLayout->setContentsMargins(1, 1, 1, 1);
+    fieldLayout->setSpacing(0);
+    auto *chip = new ClientTheme::ElidedLabel(
+        path.isEmpty() ? text("未选择路径", "No path selected") : path,
+        pathField);
+    chip->setObjectName("applicationPath");
+    chip->setProperty("role", "appPath");
+    chip->setProperty("configured", !path.isEmpty());
+    chip->setContentsMargins(8, 0, 8, 0);
+    chip->setFixedHeight(appRowHeight - 2);
+    chip->setToolTip(path.isEmpty()
+                         ? text("尚未选择客户端程序路径。",
+                                "No application path selected.")
+                         : path);
+    fieldLayout->addWidget(chip, 1, Qt::AlignVCenter);
+    if (!path.isEmpty()) {
+      auto *copy = new QToolButton(pathField);
+      copy->setObjectName("applicationCopyPath");
+      copy->setAutoRaise(true);
+      copy->setCursor(Qt::PointingHandCursor);
+      copy->setIconSize(QSize(14, 14));
+      copy->setFixedSize(26, 26);
+      copy->setIcon(ClientTheme::icon("copy"));
+      copy->setToolTip(text("复制路径", "Copy path"));
+      copy->setAccessibleName(copy->toolTip());
+      fieldLayout->addWidget(copy, 0, Qt::AlignVCenter);
+      connect(copy, &QToolButton::clicked, this, [this, copy, path] {
+        QApplication::clipboard()->setText(path);
+        copy->setIcon(ClientTheme::icon("check"));
+        QTimer::singleShot(1200, copy, [copy] {
+          copy->setIcon(ClientTheme::icon("copy"));
+        });
       });
+    }
+    pathRow->addWidget(pathField, 1);
+    auto *browse = new QPushButton(
+        path.isEmpty() ? text("选择路径", "Select path")
+                       : text("浏览", "Browse"),
+        card);
+    browse->setObjectName("applicationBrowse");
+    browse->setProperty("soft", true);
+    browse->setCursor(Qt::PointingHandCursor);
+    browse->setIcon(ClientTheme::icon("folder", ClientTheme::colors().accent));
+    browse->setIconSize(QSize(14, 14));
+    browse->setFixedHeight(appRowHeight);
+    pathRow->addWidget(browse, 0, Qt::AlignVCenter);
+    connect(browse, &QPushButton::clicked, this, [this, category, protocol, name] {
+      const QString selected = QFileDialog::getOpenFileName(
+          this, text("选择客户端程序", "Choose application"));
+      if (selected.isEmpty())
+        return;
+      if (!m_config->selectApplication(category, protocol, name, selected))
+        QMessageBox::warning(this, text("保存失败", "Save failed"),
+                             m_config->error());
+      reloadApplications();
     });
+    info->addLayout(pathRow);
   }
-  auto *browse = new QPushButton(
-      managedPath || !path.isEmpty() ? text("浏览", "Browse")
-                                     : text("选择路径", "Select path"),
-      card);
-  browse->setObjectName("applicationBrowse");
-  browse->setProperty("quiet", true);
-  browse->setEnabled(!managedPath);
-  if (managedPath)
-    browse->setToolTip(chip->toolTip());
-  pathRow->addWidget(browse, 0, Qt::AlignVCenter);
-  connect(browse, &QPushButton::clicked, this, [this, category, protocol, name] {
-    const QString selected = QFileDialog::getOpenFileName(
-        this, text("选择客户端程序", "Choose application"));
-    if (selected.isEmpty())
-      return;
-    if (!m_config->selectApplication(category, protocol, name, selected))
-      QMessageBox::warning(this, text("保存失败", "Save failed"),
-                           m_config->error());
-    reloadApplications();
-  });
-  info->addLayout(pathRow);
   header->addLayout(info, 1);
   outer->addLayout(header);
   auto *badgeRow = new QHBoxLayout;
@@ -920,6 +947,8 @@ QWidget *SettingsDialog::applicationCard(const QJsonObject &item,
     downloadButton->setObjectName("applicationDownload");
     downloadButton->setProperty("soft", true);
     downloadButton->setIcon(ClientTheme::icon("download"));
+    downloadButton->setIconSize(QSize(14, 14));
+    downloadButton->setFixedHeight(appRowHeight);
     badgeRow->addWidget(downloadButton, 0, Qt::AlignTop);
     connect(downloadButton, &QPushButton::clicked, this,
             [download] { QDesktopServices::openUrl(download); });

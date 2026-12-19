@@ -487,7 +487,8 @@ QPushButton[soft=true]:focus:enabled, QPushButton[selected=true]:focus:enabled {
 QPushButton[soft=true]:disabled, QPushButton[selected=true]:disabled { color: @muted@; background: @background@; border-color: transparent; }
 QPushButton[iconOnly=true], QToolButton[iconOnly=true] { padding: 0; min-width: 0; min-height: 0; }
 QPushButton#avatar { padding: 0; }
-QFrame#settingsProtocolColumn { background: transparent; border: none; border-right: 1px solid @border@; }
+QFrame#settingsProtocolColumn { background: transparent; border: none; }
+QScrollArea#applicationProtocols, QScrollArea#applicationCardScroll { background: transparent; border: none; }
 QLabel[role=groupLabel] { color: @muted@; font-size: 11px; font-weight: 600; padding: 4px 8px; }
 QPushButton[role=protocolRow] { background: transparent; border: 1px solid transparent; color: @text@; text-align: left; padding: 5px 10px; border-radius: 7px; min-height: 16px; }
 QPushButton[role=protocolRow]:hover:enabled { background: @hover@; }
@@ -500,10 +501,14 @@ QFrame#appCard:hover { border-color: @muted@; }
 QLabel[role=appIcon] { background: @background@; border: 1px solid @border@; border-radius: 8px; }
 QLabel[role=appName] { font-weight: 600; }
 QLabel[role=appBadge] { color: @accent@; background: @softAccent@; border-radius: 5px; font-weight: 600; }
-QLabel[role=appPath] { color: @muted@; background: @background@; border: 1px solid @border@; border-radius: 6px; font-size: 12px; }
+QFrame#applicationPathField { background: @background@; border: 1px solid @border@; border-radius: 7px; }
+QLabel[role=appPath] { color: @muted@; background: transparent; border: none; font-size: 12px; }
+QLabel[role=appPath][configured=true] { color: @appPath@; }
 QToolButton#applicationCopyPath { background: transparent; border: none; border-radius: 5px; padding: 0; min-width: 0; min-height: 0; }
 QToolButton#applicationCopyPath:hover { background: @hover@; }
 QToolButton#applicationCopyPath:pressed { background: @selected@; }
+QPushButton#applicationBrowse { padding: 0 10px; min-height: 26px; max-height: 26px; }
+QPushButton#applicationDownload { padding: 0 10px; min-height: 26px; max-height: 26px; }
 QLabel[role=appComment] { color: @muted@; font-size: 12px; }
 QListWidget#categories, QListWidget#settingsNavigation { background: transparent; border: none; outline: 0; }
 QListWidget#categories::item, QListWidget#settingsNavigation::item { padding: 0 10px; margin: 2px 0; border-radius: 7px; color: @text@; }
@@ -530,7 +535,7 @@ QTabWidget#connectionMethodTabs QTabBar { background: @background@; }
 QTabWidget#connectionMethodTabs QTabBar::tab { color: @muted@; background: @background@; border: none; border-bottom: 2px solid @border@; padding: 10px 12px; }
 QTabWidget#connectionMethodTabs QTabBar::tab:selected { color: @accent@; border-bottom-color: @accent@; }
 QTabWidget#connectionMethodTabs QTabBar::tab:hover { background: @softAccent@; }
-QWidget#settingsPage, QScrollArea#settingsScroll, QScrollArea#settingsScroll > QWidget > QWidget { background: @background@; border: none; }
+QFrame#settingsPage, QScrollArea#settingsScroll, QScrollArea#settingsScroll > QWidget > QWidget { background: transparent; border: none; }
 QGroupBox { border: none; margin-top: 20px; padding-top: 10px; font-weight: 600; }
 QGroupBox::title { subcontrol-origin: margin; left: 0; padding: 0; }
 QCheckBox { color: @text@; spacing: 8px; }
@@ -569,6 +574,7 @@ QStatusBar::item { border: none; }
   const QList<QPair<QString, QColor>> values{
     {"background", c.background}, {"panel", c.panel}, {"sidebar", c.sidebar},
     {"text", c.text}, {"muted", c.muted}, {"border", c.border},
+    {"appPath", blend(c.text, c.muted, 0.55)},
     {"hover", c.hover}, {"selected", c.selected}, {"accentHover", c.accent.darker(108)},
     {"accentPressed", c.accent.darker(118)},
     {"focusBorder", blend(c.accent, c.text, 0.45)},
