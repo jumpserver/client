@@ -15,7 +15,7 @@ BEGIN
  BEGIN
   BLOCK "040904B0"
   BEGIN
-   VALUE "CompanyName", "FIT2CLOUD\0"
+   VALUE "CompanyName", "Sangfor\0"
    VALUE "FileDescription", "OSMClient\0"
    VALUE "FileVersion", "@PROJECT_VERSION@\0"
    VALUE "InternalName", "client\0"

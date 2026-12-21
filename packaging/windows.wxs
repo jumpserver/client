@@ -2,7 +2,7 @@
 <!-- WiX 3.14.x. Payload fragment and ownership guard are built by package-windows.py. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="OSMClient" Language="1033" Version="$(var.Version)"
-           Manufacturer="FIT2CLOUD" UpgradeCode="DAF0A2B2-B00D-48A9-A57C-668B31E368A0">
+           Manufacturer="Sangfor" UpgradeCode="DAF0A2B2-B00D-48A9-A57C-668B31E368A0">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" InstallPrivileges="elevated" />
     <MediaTemplate EmbedCab="yes" />
     <!-- Remove the previous product and its old shortcut before installing the renamed shortcut. -->

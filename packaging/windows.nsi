@@ -35,7 +35,7 @@ VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "OSMClient"
 VIAddVersionKey "FileDescription" "OSMClient Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "LegalCopyright" "FIT2CLOUD"
+VIAddVersionKey "LegalCopyright" "Sangfor"
 Page directory
 Page instfiles
 UninstPage uninstConfirm
@@ -305,7 +305,7 @@ Section "Install"
  WriteRegStr HKLM "Software\Classes\jms\shell\open\command" "" '$\"$INSTDIR\client.exe$\" $\"%1$\"'
  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\OSMClient" "DisplayName" "OSMClient"
  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\OSMClient" "DisplayVersion" "${VERSION}"
- WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\OSMClient" "Publisher" "FIT2CLOUD"
+ WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\OSMClient" "Publisher" "Sangfor"
  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\OSMClient" "InstallLocation" "$INSTDIR"
  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\OSMClient" "DisplayIcon" "$INSTDIR\client.exe"
  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\OSMClient" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
