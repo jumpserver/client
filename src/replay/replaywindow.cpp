@@ -11,6 +11,7 @@
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFrame>
@@ -660,10 +661,6 @@ struct Window::Private {
     play->setIcon(controlIcon(w->style()->standardIcon(playing ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay)));
     play->setToolTip(label);
     play->setAccessibleName(label);
-    const bool shown = !w->findChild<QFrame *>("replayPlaylistPanel")->isHidden();
-    playlistToggle->setIcon(ClientTheme::icon(shown ? "chevron-right" : "chevron-left"));
-    playlistToggle->setToolTip(shown ? text("收起播放列表", "Hide playlist") : text("展开播放列表", "Show playlist"));
-    playlistToggle->setAccessibleName(playlistToggle->toolTip());
     const bool seeking = source && !isMp4() && pendingSeek >= 0;
     play->setEnabled(source && !playbackError && !seeking);
     const bool paused = source && !playbackError && !playing && !seeking;
@@ -691,6 +688,10 @@ struct Window::Private {
       controlsWidget->show();
       statusRowWidget->show();
     }
+    const bool shown = !playlist->isHidden();
+    playlistToggle->setIcon(ClientTheme::icon(shown ? "chevron-right" : "chevron-left"));
+    playlistToggle->setToolTip(shown ? text("收起播放列表", "Hide playlist") : text("展开播放列表", "Show playlist"));
+    playlistToggle->setAccessibleName(playlistToggle->toolTip());
     updateFullscreenControl();
   }
 
@@ -977,6 +978,10 @@ void Window::closeEvent(QCloseEvent *event) {
   else d->load({});
   hide();
   event->accept();
+}
+void Window::changeEvent(QEvent *event) {
+  QDialog::changeEvent(event);
+  if (d && event->type() == QEvent::WindowStateChange) d->refreshControls();
 }
 
 } // namespace Replay
