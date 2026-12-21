@@ -646,7 +646,8 @@ bool ConfigStore::clearDefaultApplication(const QString &category, const QString
 
 Launcher::Launcher(QObject *parent, const QString &executable, const QString &config)
     : QObject(parent), executable_(executable), config_(config) {}
-bool Launcher::isConnectionUrl(const QString &url) {
+namespace {
+bool validConnectionUrl(const QString &url) {
     if (!url.startsWith(QStringLiteral("jms://"), Qt::CaseInsensitive) ||
         url.size() > MaximumMessage) return false;
     const QByteArray encoded = url.mid(6).toLatin1();
@@ -657,6 +658,18 @@ bool Launcher::isConnectionUrl(const QString &url) {
     if (!doc.isObject()) return false;
     const auto object = doc.object();
     return !object.value("protocol").toString().isEmpty() || !object.value("command").toString().isEmpty();
+}
+QString normalizedConnectionUrl(const QString &url) {
+    if (validConnectionUrl(url)) return url;
+    if (url.endsWith(QLatin1Char('/'))) {
+        const QString trimmed = url.left(url.size() - 1);
+        if (validConnectionUrl(trimmed)) return trimmed;
+    }
+    return {};
+}
+} // namespace
+bool Launcher::isConnectionUrl(const QString &url) {
+    return !normalizedConnectionUrl(url).isEmpty();
 }
 QString Launcher::executablePath() {
     // Resolve the packaged target architecture, including Rosetta and WOW64.
@@ -694,7 +707,8 @@ QString Launcher::executablePath() {
 }
 void Launcher::launch(const QString &url) {
     protocolLog("Launcher invoked");
-    if (!isConnectionUrl(url)) {
+    const QString normalized = normalizedConnectionUrl(url);
+    if (normalized.isEmpty()) {
         protocolLog(qPrintable(QStringLiteral("Launcher rejected connection URL: %1").arg(url)));
         emit failed(tr("无效的客户端连接地址"));
         return;
@@ -709,7 +723,7 @@ void Launcher::launch(const QString &url) {
     environment.insert(QStringLiteral("CLIENT_APP_DATA_NAME"), ConfigStore::applicationDataName());
     process->setProcessEnvironment(environment);
     process->setProgram(executable);
-    process->setArguments({url});
+    process->setArguments({normalized});
     process->setWorkingDirectory(QFileInfo(executable).absolutePath());
     process->setProcessChannelMode(QProcess::SeparateChannels);
     auto reported = std::make_shared<bool>(false);
