@@ -647,7 +647,8 @@ bool ConfigStore::clearDefaultApplication(const QString &category, const QString
 Launcher::Launcher(QObject *parent, const QString &executable, const QString &config)
     : QObject(parent), executable_(executable), config_(config) {}
 bool Launcher::isConnectionUrl(const QString &url) {
-    if (!url.startsWith(QStringLiteral("jms://")) || url.size() > MaximumMessage) return false;
+    if (!url.startsWith(QStringLiteral("jms://"), Qt::CaseInsensitive) ||
+        url.size() > MaximumMessage) return false;
     const QByteArray encoded = url.mid(6).toLatin1();
     // fromBase64Encoding is Qt 5.15-only; fromBase64 exists on Qt 5.12 (Kylin V10 SP1).
     const QByteArray decoded = QByteArray::fromBase64(encoded);
@@ -693,7 +694,11 @@ QString Launcher::executablePath() {
 }
 void Launcher::launch(const QString &url) {
     protocolLog("Launcher invoked");
-    if (!isConnectionUrl(url)) { protocolLog("Launcher rejected connection URL"); emit failed(tr("无效的客户端连接地址")); return; }
+    if (!isConnectionUrl(url)) {
+        protocolLog(qPrintable(QStringLiteral("Launcher rejected connection URL: %1").arg(url)));
+        emit failed(tr("无效的客户端连接地址"));
+        return;
+    }
     ConfigStore config(nullptr, config_);
     config.applications();
     if (!config.error().isEmpty()) { protocolLog("Launcher configuration failed"); emit failed(config.error()); return; }

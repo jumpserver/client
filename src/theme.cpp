@@ -45,6 +45,30 @@ void ClientTheme::positionDialog(QWidget *dialog, bool initialPlacement, int ver
   if (QPoint(left, top) != dialog->frameGeometry().topLeft()) dialog->move(left, top);
 }
 
+ClientTheme::MessageBox::MessageBox(QWidget *parent) : QMessageBox(parent) {
+  setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
+  setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Minimum);
+}
+
+ClientTheme::MessageBox::MessageBox(Icon icon, const QString &title,
+                                    const QString &text, StandardButtons buttons,
+                                    QWidget *parent)
+    : MessageBox(parent) {
+  setIcon(icon);
+  setWindowTitle(title);
+  setText(text);
+  setStandardButtons(buttons);
+  setTextFormat(Qt::PlainText);
+}
+
+QSize ClientTheme::MessageBox::sizeHint() const {
+  const QSize hint = QMessageBox::sizeHint();
+  const int textWidth =
+      QFontMetrics(font()).horizontalAdvance(text().section(QLatin1Char('\n'), 0, 0));
+  return {qBound(360, qMax(hint.width(), textWidth + 120), 620),
+          qMax(hint.height(), 140)};
+}
+
 namespace {
 class IconButtonFocusFilter : public QObject {
 public:
@@ -209,6 +233,8 @@ public:
       {"lock", "<rect x='5' y='10' width='14' height='11' rx='2'/><path d='M8 10V7a4 4 0 0 1 8 0v3M12 15v2'/>"},
       {"check", "<path d='m5 12 4 4L19 6'/>"},
       {"close", "<path d='m6 6 12 12M6 18 18 6'/>"},
+      {"maximize", "<path d='M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'/>"},
+      {"minimize", "<path d='M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5'/>"},
       {"desktop", "<rect x='3' y='3' width='18' height='14' rx='2'/><path d='M8 21h8M12 17v4'/>"},
       {"palette", "<path d='M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-3.7 2 2 0 0 1 1-3.7h3a3 3 0 0 0 3-3A9 9 0 0 0 12 3Z'/><path d='M7 10h.01M10 6.5h.01M15 7h.01M6 15h.01'/>"},
       {"app", "<rect x='3' y='3' width='7' height='7' rx='2'/><rect x='14' y='3' width='7' height='7' rx='2'/><rect x='3' y='14' width='7' height='7' rx='2'/><path d='M14 17.5h7M17.5 14v7'/>"},
@@ -406,16 +432,17 @@ QFrame#topbar { background: @panel@; border: none; border-bottom: 1px solid @bor
 QFrame[surface=true] { background: @panel@; border: 1px solid @border@; border-radius: 12px; }
 QDialog[replayPage=true] { background: qradialgradient(cx:0, cy:0, radius:1.25, stop:0 @softAccent@, stop:0.64 @background@); }
 QFrame#replayStage { background: #121418; border: 1px solid @border@; border-radius: 12px; }
+QFrame#replayStage[fullscreen=true] { background: #000; border: none; border-radius: 0; }
 QFrame#replayStage QLabel#replayTime { color: #e6e8eb; font-size: 12px; }
 QPushButton[replayControl=true] { background: transparent; border: none; padding: 4px; }
 QPushButton[replayControl=true]:hover:enabled { background: #34373d; }
 QPushButton#toggleReplayPlaylist { background: transparent; border: none; border-radius: 6px; padding: 0; min-width: 0; min-height: 0; }
 QPushButton#toggleReplayPlaylist:hover { background: @softAccent@; }
-QComboBox#replaySpeed { background: transparent; color: #d5d8dc; border: none; border-radius: 5px; padding: 2px 20px 2px 7px; min-height: 0; font-size: 12px; font-weight: 400; }
+QComboBox#replaySpeed { background: transparent; color: #d5d8dc; border: none; border-radius: 5px; padding: 2px 10px 2px 7px; min-height: 0; font-size: 12px; font-weight: 400; }
 QComboBox#replaySpeed:hover:enabled, QComboBox#replaySpeed:on { background: #34373d; }
 QComboBox#replaySpeed:disabled { color: #8a8d94; }
-QComboBox#replaySpeed::drop-down { width: 16px; }
-QComboBox#replaySpeed::down-arrow { width: 11px; height: 11px; }
+QComboBox#replaySpeed::drop-down { width: 14px; }
+QComboBox#replaySpeed::down-arrow { width: 9px; height: 9px; }
 QComboBox#replaySpeed QAbstractItemView { background: #25282e; color: #f2f2f2; selection-background-color: #454951; selection-color: #ffffff; }
 QWidget#replayDropZone, QLabel#replayEmptyPlaylist { background: @background@; border: 1px dashed @border@; border-radius: 9px; }
 QWidget#replayDropZone[dragging=true] { background: @softAccent@; border: 2px dashed @accent@; }

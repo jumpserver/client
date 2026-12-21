@@ -587,13 +587,19 @@ void ConnectionDialog::saveAndAccept() {
                                       {"secret", m_secret->text()}})
                 .toJson(QJsonDocument::Compact),
             &error)) {
-      QMessageBox::warning(this, text("保存失败", "Could not save"), error);
+      ClientTheme::MessageBox warning(this);
+      warning.setWindowTitle(text("保存失败", "Could not save"));
+      warning.setText(error);
+      warning.exec();
       return;
     }
   } else if (m_saved.value("rememberSecret").toBool()) {
     CredentialStore::remove(m_key, &error);
     if (!error.isEmpty()) {
-      QMessageBox::warning(this, text("凭据存储", "Credential storage"), error);
+      ClientTheme::MessageBox warning(this);
+      warning.setWindowTitle(text("凭据存储", "Credential storage"));
+      warning.setText(error);
+      warning.exec();
       return;
     }
   }

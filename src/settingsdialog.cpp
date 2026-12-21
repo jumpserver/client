@@ -279,13 +279,18 @@ SettingsDialog::SettingsDialog(ConfigStore *config, const QJsonValue &version,
                        bool compact = false) {
     field->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     if (!compact) {
-      field->setMinimumWidth(224);
+      field->setMinimumWidth(260);
       field->setMaximumWidth(260);
     }
     form->setAlignment(field, Qt::AlignRight | Qt::AlignVCenter);
   };
+  auto alignChoiceField = [alignField](QFormLayout *form, QWidget *field) {
+    alignField(form, field);
+    field->setMinimumWidth(260);
+    field->setMaximumWidth(260);
+  };
   auto addChoice = [this,
-                    alignField](QFormLayout *form, const QString &label,
+                    alignChoiceField](QFormLayout *form, const QString &label,
                                 const QString &key,
                                 const QList<QPair<QString, QString>> &choices,
                                 const QString &fallback) {
@@ -297,7 +302,7 @@ SettingsDialog::SettingsDialog(ConfigStore *config, const QJsonValue &version,
     int idx = combo->findData(QSettings().value(key, fallback));
     combo->setCurrentIndex(qMax(0, idx));
     form->addRow(label, combo);
-    alignField(form, combo);
+    alignChoiceField(form, combo);
     connect(combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
             [this, combo, key] {
               QSettings().setValue(key, combo->currentData());
@@ -386,12 +391,13 @@ SettingsDialog::SettingsDialog(ConfigStore *config, const QJsonValue &version,
              {text("深色", "Dark"), "dark"}},
             "system");
   auto *font = new QFontComboBox(this);
+  font->setMinimumHeight(34);
   font->setCurrentFont(
       QFont(QSettings()
                 .value("appearance/font", QApplication::font().family())
                 .toString()));
   a->addRow(text("字体", "Font"), font);
-  alignField(a, font);
+  alignChoiceField(a, font);
   connect(font, &QFontComboBox::currentFontChanged, this,
           [this](const QFont &font) {
             QSettings().setValue("appearance/font", font.family());
@@ -835,9 +841,12 @@ QWidget *SettingsDialog::applicationCard(const QJsonObject &item,
             const bool saved =
                 on ? m_config->selectApplication(category, protocol, name)
                    : m_config->clearDefaultApplication(category, protocol);
-            if (!saved)
-              QMessageBox::warning(this, text("保存失败", "Save failed"),
-                                   m_config->error());
+            if (!saved) {
+              ClientTheme::MessageBox warning(this);
+              warning.setWindowTitle(text("保存失败", "Save failed"));
+              warning.setText(m_config->error());
+              warning.exec();
+            }
             reloadApplications();
           });
   titleRow->addWidget(toggle, 0, Qt::AlignTop);
@@ -911,9 +920,12 @@ QWidget *SettingsDialog::applicationCard(const QJsonObject &item,
           this, text("选择客户端程序", "Choose application"));
       if (selected.isEmpty())
         return;
-      if (!m_config->selectApplication(category, protocol, name, selected))
-        QMessageBox::warning(this, text("保存失败", "Save failed"),
-                             m_config->error());
+      if (!m_config->selectApplication(category, protocol, name, selected)) {
+        ClientTheme::MessageBox warning(this);
+        warning.setWindowTitle(text("保存失败", "Save failed"));
+        warning.setText(m_config->error());
+        warning.exec();
+      }
       reloadApplications();
     });
     info->addLayout(pathRow);

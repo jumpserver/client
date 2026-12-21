@@ -190,8 +190,12 @@ int main(int argc, char **argv)
     settings->setShortcut(QKeySequence(QStringLiteral("Ctrl+,")));
     settings->setMenuRole(QAction::PreferencesRole);
     auto *about = appMenu->addAction(text("关于", "About"), &window, [&] {
-        QMessageBox::about(&window, text("关于 OSMClient", "About OSMClient"),
+        ClientTheme::MessageBox aboutDialog(&window);
+        aboutDialog.setIcon(QMessageBox::Information);
+        aboutDialog.setWindowTitle(text("关于 OSMClient", "About OSMClient"));
+        aboutDialog.setText(
             QStringLiteral("OSMClient %1\nQt %2").arg(CLIENT_QT_VERSION, qVersion()));
+        aboutDialog.exec();
     });
     about->setMenuRole(QAction::AboutRole);
     appMenu->addSeparator();

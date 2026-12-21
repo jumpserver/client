@@ -127,7 +127,7 @@ struct PluginSettings::Private {
       const auto path = QFileDialog::getOpenFileName(widget, text("选择离线插件包", "Choose offline plugin package"),
           QString(), text("插件包 (*.tar)", "Plugin package (*.tar)"));
       if (!path.isEmpty()) {
-        QMessageBox prompt(QMessageBox::Warning,
+        ClientTheme::MessageBox prompt(QMessageBox::Warning,
             text("导入离线插件包", "Import offline plugin package"),
             text("请确认插件包来自可信来源。安装前，客户端会检查插件包是否完整、"
                  "适用于当前系统并可以正常转码；检查未通过时不会安装。\n\n文件：%1",

@@ -4,8 +4,16 @@
 #include <QComboBox>
 #include <QIcon>
 #include <QLabel>
+#include <QMessageBox>
 #include <QString>
 namespace ClientTheme {
+class MessageBox : public QMessageBox {
+public:
+  explicit MessageBox(QWidget *parent = nullptr);
+  MessageBox(Icon icon, const QString &title, const QString &text,
+             StandardButtons buttons = Ok, QWidget *parent = nullptr);
+  QSize sizeHint() const override;
+};
 class ComboBox : public QComboBox {
 public:
   explicit ComboBox(QWidget *parent = nullptr);

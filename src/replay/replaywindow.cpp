@@ -215,14 +215,14 @@ struct Window::Private {
     w->setAcceptDrops(true);
     w->resize(1250, 740);
     w->setMinimumSize(760, 520);
-    auto *layout = new QVBoxLayout(w);
+    layout = new QVBoxLayout(w);
     layout->setContentsMargins(20, 18, 20, 18);
     layout->setSpacing(12);
     auto *body = new QHBoxLayout;
     body->setSpacing(0);
-    auto *stage = new QFrame(w);
+    stage = new QFrame(w);
     stage->setObjectName("replayStage");
-    auto *stageLayout = new QVBoxLayout(stage);
+    stageLayout = new QVBoxLayout(stage);
     stageLayout->setContentsMargins(7, 7, 7, 7);
     screens = new QStackedWidget(stage);
     auto *drop = new QWidget(screens);
@@ -285,22 +285,32 @@ struct Window::Private {
       widestSpeedText = qMax(widestSpeedText, speed->fontMetrics().horizontalAdvance(option));
     }
     speed->setSizeAdjustPolicy(QComboBox::AdjustToContents);
-    speed->setFixedWidth(qMax(66, widestSpeedText + 34));
+    speed->setFixedWidth(qMax(58, widestSpeedText + 24));
     speed->setCurrentIndex(1);
     controls->addWidget(play);
     controls->addWidget(seek, 1);
     controls->addWidget(time);
     controls->addWidget(speed);
+    fullscreenToggle = new QPushButton(w);
+    fullscreenToggle->setObjectName("toggleReplayFullscreen");
+    fullscreenToggle->setProperty("replayControl", true);
+    fullscreenToggle->setFixedSize(36, 36);
+    fullscreenToggle->setCursor(Qt::PointingHandCursor);
+    controls->addWidget(fullscreenToggle);
     playlistToggle = new QPushButton(w);
     playlistToggle->setObjectName("toggleReplayPlaylist");
     playlistToggle->setFixedWidth(18);
     playlistToggle->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
     playlistToggle->setCursor(Qt::PointingHandCursor);
     playlistToggle->setIconSize(QSize(14, 14));
-    stageLayout->addLayout(controls);
+    controlsWidget = new QWidget(stage);
+    auto *controlsHostLayout = new QVBoxLayout(controlsWidget);
+    controlsHostLayout->setContentsMargins(0, 0, 0, 0);
+    controlsHostLayout->addLayout(controls);
+    stageLayout->addWidget(controlsWidget);
     body->addWidget(playlistToggle);
 
-    auto *playlist = new QFrame(w);
+    playlist = new QFrame(w);
     playlist->setObjectName("replayPlaylistPanel");
     playlist->setProperty("surface", true);
     playlist->setMinimumWidth(270);
@@ -371,8 +381,17 @@ struct Window::Private {
     detailsLayout->addWidget(segmentTime);
     playlistLayout->addWidget(recordDetails);
     body->addWidget(playlist, 1);
-    QObject::connect(playlistToggle, &QPushButton::clicked, w, [this, playlist] {
-      playlist->setVisible(playlist->isHidden());
+    QObject::connect(playlistToggle, &QPushButton::clicked, w, [this] {
+      playlistVisibleBeforeFullscreen = playlist->isHidden();
+      playlist->setVisible(playlistVisibleBeforeFullscreen);
+      refreshControls();
+    });
+    QObject::connect(fullscreenToggle, &QPushButton::clicked, w, [this] {
+      if (w->isFullScreen()) {
+        w->showNormal();
+      } else {
+        w->showFullScreen();
+      }
       refreshControls();
     });
     layout->addLayout(body, 1);
@@ -386,7 +405,9 @@ struct Window::Private {
     external->hide();
     statusRow->addWidget(status, 1);
     statusRow->addWidget(external);
-    layout->addLayout(statusRow);
+    statusRowWidget = new QWidget(w);
+    statusRowWidget->setLayout(statusRow);
+    layout->addWidget(statusRowWidget);
 
     timer = new QTimer(w);
     timer->setInterval(35);
@@ -471,8 +492,28 @@ struct Window::Private {
     external->setText(text("用系统播放器打开", "Open in system player"));
     seek->setAccessibleName(text("播放进度", "Playback position"));
     speed->setAccessibleName(text("播放速度", "Playback speed"));
+    updateFullscreenControl();
     refreshControls();
     setPosition(position);
+  }
+
+  void updateFullscreenControl() {
+    const bool fullscreen = w->isFullScreen();
+    layout->setContentsMargins(fullscreen ? 0 : 20, fullscreen ? 0 : 18,
+                               fullscreen ? 0 : 20, fullscreen ? 0 : 18);
+    layout->setSpacing(fullscreen ? 0 : 12);
+    stageLayout->setContentsMargins(fullscreen ? 0 : 7, fullscreen ? 0 : 7,
+                                    fullscreen ? 0 : 7, fullscreen ? 0 : 7);
+    stage->setProperty("fullscreen", fullscreen);
+    stage->style()->unpolish(stage);
+    stage->style()->polish(stage);
+    const QString label = fullscreen ? text("退出全屏", "Exit fullscreen")
+                                     : text("全屏播放", "Fullscreen playback");
+    fullscreenToggle->setIcon(controlIcon(ClientTheme::icon(fullscreen ? "minimize" : "maximize",
+                                                            QColor("#f2f2f2"))));
+    fullscreenToggle->setToolTip(label);
+    fullscreenToggle->setAccessibleName(label);
+    if (!fullscreen) fullscreenToggle->show();
   }
 
   void addPaths(const QStringList &paths) {
@@ -639,6 +680,18 @@ struct Window::Private {
     speed->setEnabled(source && !playbackError);
     count->setText(QString::number(list->count()));
     playlistPages->setCurrentWidget(list->count() ? static_cast<QWidget *>(list) : emptyPlaylist);
+    if (w->isFullScreen()) {
+      playlist->hide();
+      playlistToggle->hide();
+      controlsWidget->show();
+      statusRowWidget->hide();
+    } else {
+      playlist->setVisible(playlistVisibleBeforeFullscreen);
+      playlistToggle->show();
+      controlsWidget->show();
+      statusRowWidget->show();
+    }
+    updateFullscreenControl();
   }
 
   void seekTo(int ms) {
@@ -847,6 +900,14 @@ struct Window::Private {
   ClientTheme::ElidedLabel *assetLabel, *recordSummary, *recordTime, *segmentTime;
   QComboBox *segments;
   QPushButton *add, *dropOpen, *play, *external, *info, *playlistToggle;
+  QPushButton *fullscreenToggle;
+  QWidget *controlsWidget;
+  QWidget *statusRowWidget;
+  QFrame *playlist;
+  QFrame *stage;
+  QVBoxLayout *layout;
+  QVBoxLayout *stageLayout;
+  QHBoxLayout *controls;
   QTimer *timer;
   QElapsedTimer clock;
   QElapsedTimer seekLoadingClock;
@@ -857,6 +918,7 @@ struct Window::Private {
   int generation = 0, duration = 0, position = 0, origin = 0, requested = -1, pendingSeek = -1,
       requestedSeekVersion = -1, seekVersion = 0, displayedSegment = -1;
   bool updating = false, playing = false, playbackError = false;
+  bool playlistVisibleBeforeFullscreen = true;
   bool resumeAfterDrag = false, resumeAfterSeek = false;
 };
 

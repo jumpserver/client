@@ -2051,8 +2051,9 @@ void MainWindow::showError(const QString &message, bool statusOnly) {
   m_loginMessage->hide();
   if (statusOnly || m_visibleErrors.contains(message)) return;
   m_visibleErrors.insert(message);
-  QMessageBox dialog(QMessageBox::Warning, text("操作失败", "Operation failed"),
-                     message, QMessageBox::Ok, this);
+  ClientTheme::MessageBox dialog(QMessageBox::Warning,
+                                 text("操作失败", "Operation failed"),
+                                 message, QMessageBox::Ok, this);
   dialog.setTextFormat(Qt::PlainText);
   dialog.exec();
   m_visibleErrors.remove(message);
