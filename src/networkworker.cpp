@@ -1,10 +1,13 @@
 #include "networkworker.h"
+#include "clienttext.h"
 #include "platform.h"
 #include <QTimer>
 #include <QSslError>
 #include <QVariant>
 #include <QThread>
 #include <memory>
+
+using ClientTheme::text;
 
 NetworkWorker::NetworkWorker(QObject *parent) : QObject(parent) {}
 
@@ -26,7 +29,9 @@ void NetworkWorker::send(QNetworkRequest request, QByteArray method, QByteArray 
     const auto proxies = resolveClientProxies(request.url(), mode, address, &failure);
     if (!failure.isEmpty() || proxies.isEmpty()) {
         NetworkResult result;
-        result.failure = failure.isEmpty() ? tr("系统代理解析失败，请检查代理配置") : failure;
+        result.failure = failure.isEmpty() ? text("系统代理解析失败，请检查代理配置",
+                                                  "Failed to resolve the system proxy. Check the proxy configuration.")
+                                           : failure;
         completion(result);
         return;
     }
@@ -73,8 +78,11 @@ void NetworkWorker::sendResolved(QNetworkRequest request, QByteArray method, QBy
         result.error = reply->error();
         result.body = *responseBody;
         if (reply->isOpen()) result.body.append(reply->readAll());
-        if (reply->property("timedOut").toBool()) result.failure = tr("网络请求超时，请检查网络与代理服务");
-        if (reply->property("oversized").toBool()) result.failure = tr("站点响应超过大小限制");
+        if (reply->property("timedOut").toBool())
+            result.failure = text("网络请求超时，请检查网络与代理服务",
+                                  "Network request timed out. Check your network and proxy service.");
+        if (reply->property("oversized").toBool())
+            result.failure = text("站点响应超过大小限制", "The site response exceeds the size limit.");
         manager->deleteLater();
         if (!independent && generation < m_generation) return;
         const bool proxyFailure = result.error >= QNetworkReply::ProxyConnectionRefusedError &&

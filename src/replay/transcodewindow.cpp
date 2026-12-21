@@ -232,7 +232,6 @@ struct TranscodeWindow::Private {
     concurrency->setRange(1, maxConcurrency);
     concurrency->setValue(qBound(1, QSettings().value("replay/concurrency", defaultConcurrency).toInt(),
                                  maxConcurrency));
-    concurrency->setFixedWidth(112);
     concurrencyLabel->setBuddy(concurrency);
     concurrencyHint = new QLabel(options);
     concurrencyHint->setProperty("role", "caption");
@@ -247,7 +246,7 @@ struct TranscodeWindow::Private {
     optionLayout->addSpacing(18);
     optionLayout->addWidget(concurrencyLabel);
     optionLayout->addSpacing(8);
-    optionLayout->addWidget(concurrency, 0, Qt::AlignLeft);
+    optionLayout->addWidget(concurrency);
     optionLayout->addSpacing(6);
     optionLayout->addWidget(concurrencyHint);
     optionError = new QLabel(options);

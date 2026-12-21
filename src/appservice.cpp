@@ -1,4 +1,5 @@
 #include "appservice.h"
+#include "clienttext.h"
 #include "platform.h"
 
 #include <QNetworkProxy>
@@ -17,6 +18,8 @@
 #include <cmath>
 #include <memory>
 #include <utility>
+
+using ClientTheme::text;
 
 namespace {
 const QString oauthRoot = QStringLiteral("/core/auth/oauth2-provider/");
@@ -126,19 +129,24 @@ QString connectionFailureReason(const QByteArray &bytes)
     for (const auto &key : {QStringLiteral("error"), QStringLiteral("detail")}) {
         const QString value = object.value(key).toString();
         if (value.startsWith(QStringLiteral("Connect method not support:")))
-            return AppService::tr("站点不支持所选连接方式，请在连接设置中选择站点提供的远程应用");
+            return text("站点不支持所选连接方式，请在连接设置中选择站点提供的远程应用",
+                        "The site does not support the selected connection method. Choose a remote application provided by the site in Connection settings.");
         if (value == QStringLiteral("No host account available, please check the applet, host and account"))
-            return AppService::tr("远程应用没有可用的发布机账号，请检查应用发布状态和账号分配");
+            return text("远程应用没有可用的发布机账号，请检查应用发布状态和账号分配",
+                        "No available publishing host account for the remote application. Check the application publishing status and account assignment.");
     }
     const std::vector<std::pair<QString, QString>> fields{
-        {"asset", AppService::tr("资产")}, {"account", AppService::tr("授权账号")},
-        {"protocol", AppService::tr("协议")}, {"connect_method", AppService::tr("连接方式")},
-        {"connect_options", AppService::tr("连接选项")},
-        {"input_username", AppService::tr("用户名")}, {"input_secret", AppService::tr("输入凭据")}};
+        {"asset", text("资产", "Asset")}, {"account", text("授权账号", "Authorized account")},
+        {"protocol", text("协议", "Protocol")}, {"connect_method", text("连接方式", "Connection method")},
+        {"connect_options", text("连接选项", "Connection options")},
+        {"input_username", text("用户名", "Username")}, {"input_secret", text("输入凭据", "Input credentials")}};
     QStringList invalid;
     for (const auto &field : fields)
         if (object.contains(field.first)) invalid.append(field.second);
-    return invalid.isEmpty() ? QString() : AppService::tr("站点拒绝以下连接参数：%1").arg(invalid.join("、"));
+    if (invalid.isEmpty()) return {};
+    return text("站点拒绝以下连接参数：%1",
+                "The site rejected the following connection parameters: %1")
+        .arg(invalid.join(text("、", ", ")));
 }
 
 bool sameSiteUrl(const QUrl &url, const QUrl &site)
@@ -172,7 +180,7 @@ AppService::AppService(QObject *parent) : QObject(parent), m_callback(this)
     m_networkThread.start();
     m_loginTimer.setSingleShot(true);
     m_loginTimer.setInterval(5 * 60 * 1000);
-    connect(&m_loginTimer, &QTimer::timeout, this, [this] { failLogin(tr("登录超时，请重试")); });
+    connect(&m_loginTimer, &QTimer::timeout, this, [this] { failLogin(text("登录超时，请重试", "Sign-in timed out. Please try again.")); });
     applyProxy();
     m_sessionTimer.setSingleShot(true);
     connect(&m_sessionTimer, &QTimer::timeout, this, [this] {
@@ -201,8 +209,9 @@ AppService::AppService(QObject *parent) : QObject(parent), m_callback(this)
                     valid = callback.path() == "/auth/callback" && !m_state.isEmpty()
                         && secureEqual(callbackValue(callbackQuery(callback), "state"), m_state);
                 }
-                const QByteArray body = valid ? QByteArray("Authorization received. Return to the OSM client.")
-                                              : QByteArray("Invalid authorization callback.");
+                const QByteArray body = valid
+                    ? text("授权成功，请返回 OSM 客户端。", "Authorization received. Return to the OSM client.").toUtf8()
+                    : text("无效的授权回调。", "Invalid authorization callback.").toUtf8();
                 socket->write(QByteArray("HTTP/1.1 ") + (valid ? "200 OK" : "400 Bad Request")
                     + "\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: "
                     + QByteArray::number(body.size()) + "\r\n\r\n" + body);
@@ -238,7 +247,7 @@ bool AppService::configureSite(QString site)
     const QUrl url(site);
     if (!url.isValid() || url.host().isEmpty() || (url.scheme() != "https" && url.scheme() != "http")
         || !url.userInfo().isEmpty() || url.hasQuery() || url.hasFragment()) {
-        emit error(tr("请输入有效的 HTTP 或 HTTPS 站点地址")); return false;
+        emit error(text("请输入有效的 HTTP 或 HTTPS 站点地址", "Enter a valid HTTP or HTTPS site URL.")); return false;
     }
     m_site = url.toString(QUrl::FullyEncoded);
     return true;
@@ -277,7 +286,7 @@ bool AppService::checkSessionExpiry()
 {
     if (m_access.isEmpty() || m_refreshExpiresAt <= 0 ||
         QDateTime::currentSecsSinceEpoch() < m_refreshExpiresAt) return false;
-    endSession(tr("登录已过期，请重新登录"));
+    endSession(text("登录已过期，请重新登录", "Your session has expired. Please sign in again."));
     return true;
 }
 
@@ -297,15 +306,20 @@ void AppService::login(QString site, bool loopback)
     if (!configureSite(site)) { m_site = oldSite; return; }
     applyProxy();
     resetSession(); emit loggedOut(); setLoginPending(true);
-    m_loginTimer.start(); emit status(tr("正在检查站点版本…"), true);
+    m_loginTimer.start(); emit status(text("正在检查站点版本…", "Checking site version…"), true);
     request("GET", versionPath, {}, {}, {}, false,
         [this, loopback](QJsonValue value, QString failure, int code) {
             emit metadataReady("version", failure.isEmpty() ? value : QJsonValue(QJsonValue::Null));
-            if (code == 404) { failLogin(tr("站点不支持当前客户端版本，请升级站点或使用兼容客户端"), true); return; }
-            if (!failure.isEmpty()) { failLogin(tr("无法检查站点客户端版本：%1").arg(failure), true); return; }
-            if (!value.isArray()) { failLogin(tr("站点返回了无效的客户端版本列表"), true); return; }
+            if (code == 404) { failLogin(text("站点不支持当前客户端版本，请升级站点或使用兼容客户端",
+                                              "The site does not support this client version. Upgrade the site or use a compatible client."), true); return; }
+            if (!failure.isEmpty()) { failLogin(text("无法检查站点客户端版本：%1",
+                                                     "Unable to check the site's supported client versions: %1").arg(failure), true); return; }
+            if (!value.isArray()) { failLogin(text("站点返回了无效的客户端版本列表",
+                                                   "The site returned an invalid client version list."), true); return; }
             if (!compatibleVersions(value.toArray())) {
-                failLogin(tr("当前客户端版本 %1 与站点支持的主次版本不匹配，请使用兼容版本").arg(QString::fromLatin1(CLIENT_QT_VERSION)), true);
+                failLogin(text("当前客户端版本 %1 与站点支持的主次版本不匹配，请使用兼容版本",
+                               "Client version %1 does not match the major/minor versions supported by the site. Use a compatible version.")
+                              .arg(QString::fromLatin1(CLIENT_QT_VERSION)), true);
                 return;
             }
             beginAuthorization(loopback);
@@ -314,24 +328,25 @@ void AppService::login(QString site, bool loopback)
 
 void AppService::beginAuthorization(bool loopback)
 {
-    emit status(tr("正在获取站点认证配置…"));
+    emit status(text("正在获取站点认证配置…", "Loading site authentication configuration…"));
     request("GET", oauthRoot + ".well-known/oauth-authorization-server", {}, {}, {}, false,
         [this, loopback](QJsonValue value, QString failure, int) {
         if (!failure.isEmpty()) { failLogin(failure); return; }
         m_clientId = value.toObject().value("client_id").toString();
-        if (m_clientId.isEmpty()) { failLogin(tr("站点 OAuth 配置缺少 client_id")); return; }
+        if (m_clientId.isEmpty()) { failLogin(text("站点 OAuth 配置缺少 client_id", "The site OAuth configuration is missing client_id.")); return; }
         const auto lifetime = value.toObject().value("refresh_token_expires_in");
         if (!lifetime.isUndefined() && !lifetime.isNull()) {
             const double seconds = lifetime.toDouble(-1);
             if (!lifetime.isDouble() || !std::isfinite(seconds) || seconds < 0 ||
                 std::floor(seconds) != seconds || seconds > 9007199254740991.0) {
-                failLogin(tr("站点返回了无效的刷新令牌有效期")); return;
+                failLogin(text("站点返回了无效的刷新令牌有效期", "The site returned an invalid refresh token lifetime.")); return;
             }
             m_refreshLifetime = static_cast<qint64>(seconds);
         }
         m_redirect = loopback ? QStringLiteral("http://127.0.0.1:14876/auth/callback") : QStringLiteral("jms://auth/callback");
         if (loopback && !m_callback.listen(QHostAddress::LocalHost, 14876)) {
-            failLogin(tr("无法监听登录回调端口 14876，请关闭占用端口的客户端")); return;
+            failLogin(text("无法监听登录回调端口 14876，请关闭占用端口的客户端",
+                           "Unable to listen on login callback port 14876. Close the client using that port.")); return;
         }
         m_state = randomSecret(); m_verifier = randomSecret();
         const auto challenge = QCryptographicHash::hash(m_verifier.toUtf8(), QCryptographicHash::Sha256)
@@ -342,15 +357,15 @@ void AppService::beginAuthorization(bool loopback)
         addQueryItem(query, "redirect_uri", m_redirect); addQueryItem(query, "scope", "write read");
         addQueryItem(query, "state", m_state); addQueryItem(query, "code_challenge", QString::fromLatin1(challenge));
         addQueryItem(query, "code_challenge_method", "S256"); url.setQuery(query);
-        emit status(tr("请在浏览器完成登录")); emit authorizationUrlReady(url);
-        if (!QDesktopServices::openUrl(url)) failLogin(tr("无法打开系统浏览器"));
+        emit status(text("请在浏览器完成登录", "Complete sign-in in your browser.")); emit authorizationUrlReady(url);
+        if (!QDesktopServices::openUrl(url)) failLogin(text("无法打开系统浏览器", "Unable to open the system browser."));
     });
 }
 
 void AppService::cancelLogin()
 {
     if (!m_loggingIn) return;
-    resetSession(); emit status(tr("已取消登录")); emit loggedOut();
+    resetSession(); emit status(text("已取消登录", "Sign-in canceled.")); emit loggedOut();
 }
 
 void AppService::failLogin(const QString &message, bool statusOnly)
@@ -366,21 +381,21 @@ void AppService::acceptCallback(QUrl url)
     if ((m_redirect.startsWith("jms:") && !deepLink) || (m_redirect.startsWith("http:") && !loopback)) return;
     const QUrlQuery query = callbackQuery(url);
     if (!secureEqual(callbackValue(query, "state"), m_state)) {
-        emit error(tr("登录回调 state 无效，已拒绝该回调")); return;
+        emit error(text("登录回调 state 无效，已拒绝该回调", "Invalid login callback state; the callback was rejected.")); return;
     }
-    if (query.hasQueryItem("error")) { failLogin(tr("站点拒绝或取消了授权")); return; }
+    if (query.hasQueryItem("error")) { failLogin(text("站点拒绝或取消了授权", "The site rejected or canceled authorization.")); return; }
     const auto code = callbackValue(query, "code");
-    if (code.isEmpty()) { failLogin(tr("登录回调缺少授权码")); return; }
+    if (code.isEmpty()) { failLogin(text("登录回调缺少授权码", "The login callback is missing the authorization code.")); return; }
     QUrlQuery body;
     addQueryItem(body, "grant_type", "authorization_code"); addQueryItem(body, "client_id", m_clientId);
     addQueryItem(body, "code", code); addQueryItem(body, "code_verifier", m_verifier);
     addQueryItem(body, "redirect_uri", m_redirect);
     clearPendingLogin(); m_loginTimer.start();
-    emit status(tr("正在验证登录…"));
+    emit status(text("正在验证登录…", "Verifying sign-in…"));
     request("POST", oauthRoot + "token/", {}, form(body), "application/x-www-form-urlencoded", false,
         [this](QJsonValue value, QString failure, int) {
             if (!failure.isEmpty()) { failLogin(failure); return; }
-            if (!applyToken(value.toObject())) { failLogin(tr("站点未返回有效 Bearer 令牌")); return; }
+            if (!applyToken(value.toObject())) { failLogin(text("站点未返回有效 Bearer 令牌", "The site did not return a valid Bearer token.")); return; }
             m_refreshExpiresAt = m_refreshLifetime > 0 ? QDateTime::currentSecsSinceEpoch() + m_refreshLifetime : 0;
             scheduleSessionExpiry();
             loadIdentity();
@@ -408,7 +423,8 @@ void AppService::persist()
                       {"refresh_expiry_known", true}};
     QString failure;
     if (!CredentialStore::write(credentialKey(), QJsonDocument(value).toJson(QJsonDocument::Compact), &failure))
-        emit status(tr("已登录，但系统凭据库不可用；本次登录仅在内存中保留"));
+        emit status(text("已登录，但系统凭据库不可用；本次登录仅在内存中保留",
+                         "Signed in, but system credential storage is unavailable; this session will remain in memory only."));
 }
 
 void AppService::restore(QString site)
@@ -425,24 +441,25 @@ void AppService::restore(QString site)
     m_clientId = record.value("client_id").toString(); m_expires = static_cast<qint64>(record.value("expires_at").toDouble());
     if (m_access.isEmpty()) {
         clearPendingLogin(); setLoginPending(false);
-        emit status(tr("未找到可恢复的登录，请使用浏览器登录")); return;
+        emit status(text("未找到可恢复的登录，请使用浏览器登录",
+                         "No restorable session was found. Please sign in with your browser.")); return;
     }
     if (!record.value("refresh_expiry_known").toBool()) {
         QString ignored;
         if (m_persistCredentials) CredentialStore::remove(credentialKey(), &ignored);
-        resetSession(); emit loggedOut(); emit status(tr("登录已过期，请重新登录")); return;
+        resetSession(); emit loggedOut(); emit status(text("登录已过期，请重新登录", "Your session has expired. Please sign in again.")); return;
     }
     const auto deadline = record.value("refresh_expires_at");
     if (!deadline.isDouble() || deadline.toDouble() < 0 || deadline.toDouble() > 9007199254740991.0 ||
         std::floor(deadline.toDouble()) != deadline.toDouble()) {
         QString ignored;
         if (m_persistCredentials) CredentialStore::remove(credentialKey(), &ignored);
-        resetSession(); emit loggedOut(); emit status(tr("登录已过期，请重新登录")); return;
+        resetSession(); emit loggedOut(); emit status(text("登录已过期，请重新登录", "Your session has expired. Please sign in again.")); return;
     }
     m_refreshExpiresAt = static_cast<qint64>(deadline.toDouble());
     if (checkSessionExpiry()) return;
     scheduleSessionExpiry();
-    ensureToken([this](bool ok) { if (ok) loadIdentity(); else failLogin(tr("登录已失效，请重新登录")); });
+    ensureToken([this](bool ok) { if (ok) loadIdentity(); else failLogin(text("登录已失效，请重新登录", "Your session is no longer valid. Please sign in again.")); });
 }
 
 void AppService::ensureToken(Ready ready, bool force)
@@ -475,10 +492,10 @@ void AppService::loadIdentity()
     auto identity = std::make_shared<Identity>();
     auto finish = [this, identity] {
         if (--identity->remaining != 0 || identity->failed) return;
-        if (identity->profile.value("id").toString().isEmpty()) { failLogin(tr("站点返回了无效用户信息")); return; }
+        if (identity->profile.value("id").toString().isEmpty()) { failLogin(text("站点返回了无效用户信息", "The site returned invalid user information.")); return; }
         clearPendingLogin(); setLoginPending(false);
         m_org = identity->org.value("id").toString();
-        emit status(tr("登录成功")); persist();
+        emit status(text("登录成功", "Signed in.")); persist();
         emit loggedIn(identity->profile, identity->permissions, identity->org, identity->settings);
         metadata();
     };
@@ -502,7 +519,7 @@ void AppService::loadIdentity()
 
 void AppService::logout()
 {
-    endSession(tr("已退出登录"));
+    endSession(text("已退出登录", "Signed out."));
 }
 
 void AppService::endSession(const QString &message)
@@ -569,16 +586,16 @@ void AppService::request(const QByteArray &method, const QString &path, const QU
             // Do not surface arbitrary response bodies: they can contain credentials.
             QString failure;
             if (!response.failure.isEmpty()) failure = response.failure;
-            else if (code == 401) failure = tr("登录已过期，请重新登录（HTTP 401）");
-            else if (code == 403) failure = tr("操作被拒绝，请检查授权、访问控制或审批要求（HTTP 403）");
-            else if (code > 0) failure = tr("站点请求失败（HTTP %1）").arg(code);
+            else if (code == 401) failure = text("登录已过期，请重新登录（HTTP 401）", "Your session has expired. Please sign in again (HTTP 401).");
+            else if (code == 403) failure = text("操作被拒绝，请检查授权、访问控制或审批要求（HTTP 403）", "Operation denied. Check authorization, access control, or approval requirements (HTTP 403).");
+            else if (code > 0) failure = text("站点请求失败（HTTP %1）", "Site request failed (HTTP %1).").arg(code);
             else if (response.error == QNetworkReply::SslHandshakeFailedError)
-                failure = tr("TLS 连接失败，请检查站点的 HTTPS 服务与协议配置");
+                failure = text("TLS 连接失败，请检查站点的 HTTPS 服务与协议配置", "TLS connection failed. Check the site's HTTPS service and protocol configuration.");
             else if (response.error >= QNetworkReply::ProxyConnectionRefusedError && response.error <= QNetworkReply::UnknownProxyError)
-                failure = tr("代理连接失败，请检查代理服务与认证配置");
+                failure = text("代理连接失败，请检查代理服务与认证配置", "Proxy connection failed. Check the proxy service and authentication configuration.");
             else if (response.error == QNetworkReply::HostNotFoundError)
-                failure = tr("站点域名解析失败，请检查 DNS 与网络配置");
-            else failure = tr("网络请求失败或超时，请检查网络与站点地址");
+                failure = text("站点域名解析失败，请检查 DNS 与网络配置", "Unable to resolve the site hostname. Check DNS and network configuration.");
+            else failure = text("网络请求失败或超时，请检查网络与站点地址", "Network request failed or timed out. Check your network and site URL.");
             if (code == 400 && response.failure.isEmpty() && path.startsWith(connectionTokenPath)) {
                 const auto bytes = response.body.left(65537);
                 if (bytes.size() <= 65536) {
@@ -590,7 +607,7 @@ void AppService::request(const QByteArray &method, const QString &path, const QU
                         }
                     }
                     const auto reason = connectionFailureReason(bytes);
-                    if (!reason.isEmpty()) failure = reason + tr("（HTTP 400）");
+                    if (!reason.isEmpty()) failure = reason + text("（HTTP 400）", " (HTTP 400)");
                 }
             }
             result({}, failure, code); return;
@@ -605,7 +622,7 @@ void AppService::request(const QByteArray &method, const QString &path, const QU
         }
         QJsonParseError parseError;
         const auto json = QJsonDocument::fromJson(bytes, &parseError);
-        if (parseError.error != QJsonParseError::NoError) { result({}, tr("站点返回了无效 JSON"), code); return; }
+        if (parseError.error != QJsonParseError::NoError) { result({}, text("站点返回了无效 JSON", "The site returned invalid JSON."), code); return; }
         result(json.isArray() ? QJsonValue(json.array()) : QJsonValue(json.object()), {}, code);
     };
     auto *worker = m_worker;
@@ -625,7 +642,7 @@ void AppService::api(const QByteArray &method, const QString &path, const QUrlQu
     const auto organization = m_orgGeneration;
     ensureToken([this, method, path, query, body, result, retried, organization](bool ok) {
         if (organization != m_orgGeneration) return;
-        if (!ok) { result({}, tr("登录已失效，请重新登录"), 401); return; }
+        if (!ok) { result({}, text("登录已失效，请重新登录", "Your session is no longer valid. Please sign in again."), 401); return; }
         const auto bytes = body.isEmpty() ? QByteArray() : QJsonDocument(body).toJson(QJsonDocument::Compact);
         request(method, path, query, bytes, body.isEmpty() ? QByteArray() : QByteArray("application/json"), true,
             [this, method, path, query, body, result, retried, organization](QJsonValue value, QString failure, int code) {
@@ -633,7 +650,7 @@ void AppService::api(const QByteArray &method, const QString &path, const QUrlQu
                 if (code == 401 && !retried && !m_refresh.isEmpty()) {
                     ensureToken([this, method, path, query, body, result, organization](bool fresh) {
                         if (organization != m_orgGeneration) return;
-                        if (!fresh) { result({}, tr("登录已失效，请重新登录"), 401); return; }
+                        if (!fresh) { result({}, text("登录已失效，请重新登录", "Your session is no longer valid. Please sign in again."), 401); return; }
                         api(method, path, query, body, result, true);
                     }, true);
                     return;
@@ -659,7 +676,7 @@ void AppService::assets(QString category, QString search, int offset, int limit,
             if (requestId != m_assetRequest) return;
             if (!failure.isEmpty()) { emit error(failure); return; }
             QJsonArray items; int count = 0;
-            if (!pageData(value, items, count)) { emit error(tr("资产列表响应格式错误")); return; }
+            if (!pageData(value, items, count)) { emit error(text("资产列表响应格式错误", "Invalid asset list response format.")); return; }
             emit assetsReady(items, count);
         });
         return;
@@ -748,7 +765,7 @@ void AppService::assets(QString category, QString search, int offset, int limit,
             int count = 0;
             if (!pageData(value, page, count)) {
                 releaseChain();
-                emit error(tr("资产列表响应格式错误"));
+                emit error(text("资产列表响应格式错误", "Invalid asset list response format."));
                 return;
             }
             target->page = page;
@@ -812,9 +829,9 @@ void AppService::detail(QString id)
 
 void AppService::lookupDetail(const QString &id, LookupResult done)
 {
-    if (id.isEmpty()) { done({}, tr("资产标识为空")); return; }
+    if (id.isEmpty()) { done({}, text("资产标识为空", "Asset ID is empty.")); return; }
     api("GET", assetRoot + pathId(id) + '/', {}, {}, [done](QJsonValue value, QString failure, int) {
-        if (failure.isEmpty() && !value.isObject()) failure = tr("资产详情响应格式错误");
+        if (failure.isEmpty() && !value.isObject()) failure = text("资产详情响应格式错误", "Invalid asset details response format.");
         done(value, failure);
     });
 }
@@ -833,7 +850,7 @@ void AppService::lookupMethods(LookupResult done)
 #endif
     api("GET", "/api/v1/terminal/components/connect-methods/", query, {}, [this, done, revision](QJsonValue value, QString failure, int) {
         if (revision != m_methodsLookup) { done({}, methodsSuperseded); return; }
-        if (failure.isEmpty() && !value.isObject()) failure = tr("连接方式响应格式错误");
+        if (failure.isEmpty() && !value.isObject()) failure = text("连接方式响应格式错误", "Invalid connection methods response format.");
         done(value, failure);
     });
 }
@@ -860,7 +877,8 @@ void AppService::connection(QJsonObject body, QJsonObject extra)
     if (connectionInProgress()) return;
     if (body.value("asset").toString().isEmpty() || body.value("account").toString().isEmpty()
         || body.value("protocol").toString().isEmpty() || body.value("connect_method").toString().isEmpty()) {
-        emit connectionFinished(tr("请选择资产、账号、协议和连接方式")); return;
+        emit connectionFinished(text("请选择资产、账号、协议和连接方式",
+                                     "Select an asset, account, protocol, and connection method.")); return;
     }
     m_connection.stage = ConnectionStage::Requesting;
     m_connection.body = std::move(body);
@@ -899,7 +917,7 @@ void AppService::requestConnectionToken(bool createTicket)
             const auto token = value.toObject();
             const auto code = token.value("code").toString();
             if (status == 400 && code == "acl_reject") {
-                finishConnection(tr("访问控制规则拒绝了本次连接。")); return;
+                finishConnection(text("访问控制规则拒绝了本次连接。", "Access control rules denied this connection.")); return;
             }
             if (status == 400 && code == "acl_review" && !createTicket) {
                 m_connection.stage = ConnectionStage::Confirming;
@@ -909,14 +927,18 @@ void AppService::requestConnectionToken(bool createTicket)
             m_connection.body = {};
             if (!failure.isEmpty()) {
                 if (createTicket && (status == 0 || status >= 500))
-                    finishConnection(tr("无法确认审批是否已提交，请先到站点检查工单，避免重复提交：%1").arg(failure));
+                    finishConnection(text("无法确认审批是否已提交，请先到站点检查工单，避免重复提交：%1",
+                                          "Unable to confirm whether the approval request was submitted. Check tickets on the site before retrying to avoid duplicates: %1")
+                                         .arg(failure));
                 else
-                    finishConnection((createTicket ? tr("提交审批失败：%1") : tr("创建连接令牌失败：%1")).arg(failure));
+                    finishConnection((createTicket ? text("提交审批失败：%1", "Failed to submit approval request: %1")
+                                                   : text("创建连接令牌失败：%1", "Failed to create connection token: %1"))
+                                         .arg(failure));
                 return;
             }
             m_connection.tokenId = token.value("id").toString();
             if (m_connection.tokenId.isEmpty()) {
-                finishConnection(tr("站点未返回连接令牌 ID")); return;
+                finishConnection(text("站点未返回连接令牌 ID", "The site did not return a connection token ID.")); return;
             }
             const auto ticket = token.value("from_ticket");
             if (!ticket.isNull() && !ticket.isUndefined()) {
@@ -924,7 +946,8 @@ void AppService::requestConnectionToken(bool createTicket)
                 static const QRegularExpression uuid(QStringLiteral(
                     "\\A[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\z"));
                 if (!uuid.match(ticketId).hasMatch()) {
-                    finishConnection(tr("站点返回了无效的审批工单信息，请到站点查看工单。")); return;
+                    finishConnection(text("站点返回了无效的审批工单信息，请到站点查看工单。",
+                                          "The site returned invalid approval ticket information. Check the ticket on the site.")); return;
                 }
                 const auto info = token.value("from_ticket_info").toObject();
                 const QUrl site(m_site);
@@ -932,7 +955,8 @@ void AppService::requestConnectionToken(bool createTicket)
                 m_connection.checkPath = ticketApiPath(info.value("check_ticket_api").toObject(), "GET", ticketPath, site);
                 m_connection.closePath = ticketApiPath(info.value("close_ticket_api").toObject(), "PUT", ticketPath + "close/", site);
                 if (m_connection.checkPath.isEmpty() || m_connection.closePath.isEmpty()) {
-                    finishConnection(tr("站点返回了无效的审批接口，请到站点查看工单。")); return;
+                    finishConnection(text("站点返回了无效的审批接口，请到站点查看工单。",
+                                          "The site returned an invalid approval API. Check the ticket on the site.")); return;
                 }
                 QStringList assignees;
                 for (const auto &assignee : info.value("assignees").toArray()) {
@@ -952,7 +976,7 @@ void AppService::requestConnectionToken(bool createTicket)
                 return;
             }
             if (token.value("is_active") == QJsonValue(false)) {
-                finishConnection(tr("连接令牌未激活，无法继续连接。")); return;
+                finishConnection(text("连接令牌未激活，无法继续连接。", "The connection token is not active; cannot continue.")); return;
             }
             resolveClientUrl(false);
         });
@@ -967,7 +991,9 @@ void AppService::pollConnectionApproval()
             if ((status == 0 || status >= 500) && ++m_connection.pollFailures < 3)
                 m_ticketTimer.start(ticketPollIntervalMs);
             else
-                finishConnection(tr("无法继续查询审批状态，请到站点查看工单：%1").arg(failure));
+                finishConnection(text("无法继续查询审批状态，请到站点查看工单：%1",
+                                      "Unable to continue checking approval status. Check the ticket on the site: %1")
+                                     .arg(failure));
             return;
         }
         m_connection.pollFailures = 0;
@@ -979,10 +1005,11 @@ void AppService::pollConnectionApproval()
         }
         if (ticketStatus == "closed") {
             if (state == "approved") { resolveClientUrl(true); return; }
-            if (state == "rejected") { finishConnection(tr("本次资产连接的审批未通过。")); return; }
-            if (state == "closed") { finishConnection(tr("本次资产连接的审批工单已关闭。")); return; }
+            if (state == "rejected") { finishConnection(text("本次资产连接的审批未通过。", "The approval request for this asset connection was rejected.")); return; }
+            if (state == "closed") { finishConnection(text("本次资产连接的审批工单已关闭。", "The approval ticket for this asset connection has been closed.")); return; }
         }
-        finishConnection(tr("无法识别站点返回的审批状态，请到站点查看工单。"));
+        finishConnection(text("无法识别站点返回的审批状态，请到站点查看工单。",
+                              "Unrecognized approval status returned by the site. Check the ticket on the site."));
     });
 }
 
@@ -1010,13 +1037,17 @@ void AppService::closeConnectionApproval(bool timedOut)
     if (revision != m_connectionRevision) return;
     api("PUT", m_connection.closePath, {}, {}, [this, revision, timedOut](QJsonValue, QString failure, int) {
         if (revision != m_connectionRevision) return;
-        const auto timeout = timedOut ? tr("审批等待已超时，请重新发起申请。") : QString();
+        const auto timeout = timedOut ? text("审批等待已超时，请重新发起申请。", "Approval wait timed out. Please submit a new request.") : QString();
         if (failure.isEmpty()) {
             finishConnection(timeout);
         } else if (timedOut) {
-            finishConnection(timeout + QLatin1Char('\n') + tr("未能确认原工单已关闭，请先到站点查看：%1").arg(failure));
+            finishConnection(timeout + QLatin1Char('\n') + text("未能确认原工单已关闭，请先到站点查看：%1",
+                                                               "Unable to confirm the original ticket was closed. Check the site first: %1")
+                                                              .arg(failure));
         } else {
-            finishConnection(tr("已停止等待，但未能确认工单已关闭，请到站点查看：%1").arg(failure));
+            finishConnection(text("已停止等待，但未能确认工单已关闭，请到站点查看：%1",
+                                  "Stopped waiting, but unable to confirm the ticket was closed. Check the site: %1")
+                                 .arg(failure));
         }
     });
 }
@@ -1036,13 +1067,17 @@ void AppService::resolveClientUrl(bool approved)
             if (!failure.isEmpty()) {
                 if (approved && (status == 400 || status == 403) && m_connection.expiresAt.isValid()
                     && m_connection.expiresAt <= QDateTime::currentDateTimeUtc())
-                    finishConnection(tr("审批已通过，但连接令牌可能已过期。请重新发起连接。"));
+                    finishConnection(text("审批已通过，但连接令牌可能已过期。请重新发起连接。",
+                                          "Approval was granted, but the connection token may have expired. Please start the connection again."));
                 else
-                    finishConnection((approved ? tr("审批已通过，但无法获取连接地址：%1") : tr("获取客户端连接地址失败：%1")).arg(failure));
+                    finishConnection((approved ? text("审批已通过，但无法获取连接地址：%1",
+                                                      "Approval was granted, but the connection address could not be retrieved: %1")
+                                               : text("获取客户端连接地址失败：%1", "Failed to get the client connection address: %1"))
+                                         .arg(failure));
                 return;
             }
             const auto url = response.toObject().value("url").toString();
-            if (!Launcher::isConnectionUrl(url)) { finishConnection(tr("站点返回了无效客户端连接地址")); return; }
+            if (!Launcher::isConnectionUrl(url)) { finishConnection(text("站点返回了无效客户端连接地址", "The site returned an invalid client connection address.")); return; }
             clearConnection();
             emit clientUrlReady(url);
         });
@@ -1058,7 +1093,7 @@ void AppService::metadata()
             lookupMethods([this](QJsonValue value, QString failure) {
                 if (failure == methodsSuperseded) return;
                 if (!failure.isEmpty()) {
-                    emit status(tr("部分站点配置加载失败：methods"));
+                    emit status(text("部分站点配置加载失败：methods", "Failed to load some site configuration: methods"));
                     emit metadataReady("methods", QJsonValue(QJsonValue::Null));
                 } else emit metadataReady("methods", value);
             });
@@ -1067,7 +1102,7 @@ void AppService::metadata()
         QUrlQuery query; if (endpoint.first == "preferences") addQueryItem(query, "category", "luna");
         const auto completed = [this, endpoint](QJsonValue value, QString failure, int) {
             if (!failure.isEmpty()) {
-                emit status(tr("部分站点配置加载失败：%1").arg(endpoint.first));
+                emit status(text("部分站点配置加载失败：%1", "Failed to load some site configuration: %1").arg(endpoint.first));
                 emit metadataReady(endpoint.first, QJsonValue(QJsonValue::Null));
                 return;
             }

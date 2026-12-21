@@ -1340,6 +1340,13 @@ void MainWindow::buildUi() {
   if (QSettings().value("appearance/sidebarCollapsed", false).toBool()) m_collapse->click();
 }
 void MainWindow::retranslateUi() {
+  const QString language = QSettings().value("appearance/language", "system").toString();
+  if (!m_language.isEmpty() && language != m_language) {
+    statusBar()->clearMessage();
+    if (m_loginMessage->isVisible() && !m_loginMessage->text().isEmpty())
+      m_loginMessage->setText(text("请输入站点地址。", "Enter a site URL."));
+  }
+  m_language = language;
   setConnectionProgress(m_connectionProgress);
   m_restoreTitle->setText(text("正在恢复登录…", "Restoring your session…"));
   m_cancelRestore->setText(text("返回登录", "Back to sign in"));

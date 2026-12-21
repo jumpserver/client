@@ -1,4 +1,5 @@
 #pragma once
+#include "clienttext.h"
 #include <QAbstractButton>
 #include <QColor>
 #include <QComboBox>
@@ -43,7 +44,6 @@ struct Colors {
   QColor background, panel, sidebar, text, muted, border, hover, selected,
       accent, softAccent;
 };
-QString text(const char *zh, const char *en);
 Colors colors();
 QIcon icon(const QString &name, const QColor &color = QColor());
 QRect dialogAvailableGeometry(const QWidget *dialog, bool initialPlacement);

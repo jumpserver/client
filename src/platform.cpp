@@ -1,4 +1,5 @@
 #include "platform.h"
+#include "clienttext.h"
 #include "protocollog.h"
 
 #include <QCoreApplication>
@@ -26,6 +27,8 @@
 #include <QNetworkProxyFactory>
 #include <QNetworkProxyQuery>
 #include <QThread>
+
+using ClientTheme::text;
 
 #ifdef Q_OS_MACOS
 #include <CoreFoundation/CoreFoundation.h>
@@ -302,7 +305,7 @@ QList<QNetworkProxy> SystemProxy::resolve(const QUrl &url, QString *failure)
 #ifdef Q_OS_MACOS
     CFDictionaryRef dict = CFNetworkCopySystemProxySettings();
     if (!dict) {
-        if (failure) *failure = QObject::tr("无法读取系统代理配置");
+        if (failure) *failure = text("无法读取系统代理配置", "Unable to read system proxy settings.");
         return {};
     }
     struct SettingsGuard {
@@ -332,7 +335,8 @@ QList<QNetworkProxy> SystemProxy::resolve(const QUrl &url, QString *failure)
         QList<QNetworkProxy> proxies;
         if (runPac(pac, url, proxies) != PacResult::Failed) return proxies;
         if (!manual.isEmpty()) return manual;
-        if (failure) *failure = QObject::tr("系统 PAC 代理解析失败，请检查自动代理配置");
+        if (failure) *failure = text("系统 PAC 代理解析失败，请检查自动代理配置",
+                                     "Failed to resolve the system PAC proxy. Check the automatic proxy configuration.");
         return {};
     }
     if (!manual.isEmpty()) return manual;
@@ -351,7 +355,8 @@ QList<QNetworkProxy> resolveClientProxies(const QUrl &url, const QString &mode,
         if (!proxy.isValid() || proxy.scheme() != "http" || proxy.host().isEmpty() ||
             !proxy.userInfo().isEmpty() || proxy.port(8080) <= 0 ||
             (proxy.path() != "" && proxy.path() != "/") || proxy.hasQuery() || proxy.hasFragment()) {
-            if (failure) *failure = QObject::tr("代理地址无效，请填写 HTTP 代理主机和端口");
+            if (failure) *failure = text("代理地址无效，请填写 HTTP 代理主机和端口",
+                                         "Invalid proxy address. Enter an HTTP proxy host and port.");
             return {};
         }
         return {QNetworkProxy(QNetworkProxy::HttpProxy, proxy.host(), quint16(proxy.port(8080)))};
@@ -368,7 +373,7 @@ QByteArray CredentialStore::read(const QString &key, QString *error) {
     const OSStatus status = SecItemCopyMatching(query, &result);
     CFRelease(query);
     if (status == errSecItemNotFound) return {};
-    if (status != errSecSuccess) { setError(error, QStringLiteral("Keychain read failed (%1)").arg(status)); return {}; }
+    if (status != errSecSuccess) { setError(error, text("读取钥匙串失败（%1）", "Keychain read failed (%1)").arg(status)); return {}; }
     const auto data = static_cast<CFDataRef>(result);
     const QByteArray bytes(reinterpret_cast<const char *>(CFDataGetBytePtr(data)), int(CFDataGetLength(data)));
     CFRelease(result);
@@ -377,7 +382,7 @@ QByteArray CredentialStore::read(const QString &key, QString *error) {
     const std::wstring target = (QString::fromLatin1(CredentialService) + QLatin1Char('/') + key).toStdWString();
     PCREDENTIALW credential = nullptr;
     if (!CredReadW(target.c_str(), CRED_TYPE_GENERIC, 0, &credential)) {
-        if (GetLastError() != ERROR_NOT_FOUND) setError(error, QStringLiteral("Credential Manager read failed (%1)").arg(GetLastError()));
+        if (GetLastError() != ERROR_NOT_FOUND) setError(error, text("读取凭据管理器失败（%1）", "Credential Manager read failed (%1)").arg(GetLastError()));
         return {};
     }
     const QByteArray bytes(reinterpret_cast<const char *>(credential->CredentialBlob), int(credential->CredentialBlobSize));
@@ -387,13 +392,14 @@ QByteArray CredentialStore::read(const QString &key, QString *error) {
     GError *failure = nullptr;
     const QByteArray utf8 = key.toUtf8();
     gchar *value = secret_password_lookup_sync(&CredentialSchema, nullptr, &failure, "key", utf8.constData(), nullptr);
-    if (failure) { setError(error, QStringLiteral("Secret Service read failed")); g_error_free(failure); return {}; }
+    if (failure) { setError(error, text("读取系统密钥服务失败", "Secret Service read failed")); g_error_free(failure); return {}; }
     const QByteArray result = value ? QByteArray::fromBase64(value) : QByteArray();
     if (value) secret_password_free(value);
     return result;
 #else
     Q_UNUSED(key);
-    setError(error, QStringLiteral("System credential storage is unavailable (install libsecret and rebuild)"));
+    setError(error, text("系统凭据存储不可用（请安装 libsecret 并重新构建）",
+                         "System credential storage is unavailable (install libsecret and rebuild)"));
     return {};
 #endif
 }
@@ -411,10 +417,13 @@ bool CredentialStore::write(const QString &key, const QByteArray &value, QString
         status = SecItemAdd(query, nullptr);
     }
     CFRelease(data); CFRelease(query); CFRelease(updates);
-    if (status != errSecSuccess) setError(error, QStringLiteral("Keychain write failed (%1)").arg(status));
+    if (status != errSecSuccess) setError(error, text("写入钥匙串失败（%1）", "Keychain write failed (%1)").arg(status));
     return status == errSecSuccess;
 #elif defined(Q_OS_WIN)
-    if (value.size() > CRED_MAX_CREDENTIAL_BLOB_SIZE) { setError(error, QStringLiteral("Credential exceeds Credential Manager limit")); return false; }
+    if (value.size() > CRED_MAX_CREDENTIAL_BLOB_SIZE) {
+        setError(error, text("凭据超出凭据管理器的大小限制", "Credential exceeds Credential Manager limit"));
+        return false;
+    }
     std::wstring target = (QString::fromLatin1(CredentialService) + QLatin1Char('/') + key).toStdWString();
     CREDENTIALW credential = {};
     credential.Type = CRED_TYPE_GENERIC;
@@ -423,18 +432,19 @@ bool CredentialStore::write(const QString &key, const QByteArray &value, QString
     credential.CredentialBlobSize = DWORD(value.size());
     credential.CredentialBlob = reinterpret_cast<LPBYTE>(const_cast<char *>(value.constData()));
     if (CredWriteW(&credential, 0)) return true;
-    setError(error, QStringLiteral("Credential Manager write failed (%1)").arg(GetLastError()));
+    setError(error, text("凭据管理器写入失败（%1）", "Credential Manager write failed (%1)").arg(GetLastError()));
     return false;
 #elif defined(CLIENT_QT_HAS_LIBSECRET)
     GError *failure = nullptr;
     const QByteArray utf8 = key.toUtf8(), encoded = value.toBase64();
     const bool ok = secret_password_store_sync(&CredentialSchema, SECRET_COLLECTION_DEFAULT,
         "JumpServer Client Qt", encoded.constData(), nullptr, &failure, "key", utf8.constData(), nullptr);
-    if (failure) { setError(error, QStringLiteral("Secret Service write failed")); g_error_free(failure); }
+    if (failure) { setError(error, text("系统密钥服务写入失败", "Secret Service write failed")); g_error_free(failure); }
     return ok;
 #else
     Q_UNUSED(key); Q_UNUSED(value);
-    setError(error, QStringLiteral("System credential storage is unavailable (install libsecret and rebuild)"));
+    setError(error, text("系统凭据存储不可用（请安装 libsecret 并重新构建）",
+                         "System credential storage is unavailable (install libsecret and rebuild)"));
     return false;
 #endif
 }
@@ -446,22 +456,22 @@ bool CredentialStore::remove(const QString &key, QString *error) {
     const OSStatus status = SecItemDelete(query);
     CFRelease(query);
     if (status == errSecSuccess || status == errSecItemNotFound) return true;
-    setError(error, QStringLiteral("Keychain delete failed (%1)").arg(status));
+    setError(error, text("删除钥匙串凭据失败（%1）", "Keychain delete failed (%1)").arg(status));
     return false;
 #elif defined(Q_OS_WIN)
     const std::wstring target = (QString::fromLatin1(CredentialService) + QLatin1Char('/') + key).toStdWString();
     if (CredDeleteW(target.c_str(), CRED_TYPE_GENERIC, 0) || GetLastError() == ERROR_NOT_FOUND) return true;
-    setError(error, QStringLiteral("Credential Manager delete failed (%1)").arg(GetLastError()));
+    setError(error, text("删除凭据管理器凭据失败（%1）", "Credential Manager delete failed (%1)").arg(GetLastError()));
     return false;
 #elif defined(CLIENT_QT_HAS_LIBSECRET)
     GError *failure = nullptr;
     const QByteArray utf8 = key.toUtf8();
     secret_password_clear_sync(&CredentialSchema, nullptr, &failure, "key", utf8.constData(), nullptr);
-    if (failure) { setError(error, QStringLiteral("Secret Service delete failed")); g_error_free(failure); return false; }
+    if (failure) { setError(error, text("删除系统密钥服务凭据失败", "Secret Service delete failed")); g_error_free(failure); return false; }
     return true;
 #else
     Q_UNUSED(key);
-    setError(error, QStringLiteral("System credential storage is unavailable"));
+    setError(error, text("系统凭据存储不可用", "System credential storage is unavailable"));
     return false;
 #endif
 }
@@ -534,7 +544,10 @@ QJsonObject ConfigStore::merge(const QJsonObject &user, const QJsonObject &defau
     return result;
 }
 bool ConfigStore::save(const QJsonObject &config) {
-    if (!QDir().mkpath(QFileInfo(path_).absolutePath())) { error_ = tr("无法创建应用配置目录"); return false; }
+    if (!QDir().mkpath(QFileInfo(path_).absolutePath())) {
+        error_ = text("无法创建应用配置目录", "Unable to create the application configuration directory.");
+        return false;
+    }
     const QByteArray bytes = QJsonDocument(config).toJson(QJsonDocument::Indented);
 #ifdef Q_OS_WIN
     return saveWindowsConfig(path_, bytes, &error_);
@@ -549,10 +562,16 @@ bool ConfigStore::save(const QJsonObject &config) {
 bool ConfigStore::load(QJsonObject &config) {
     error_.clear();
     QFile resource(QStringLiteral(":/config.json"));
-    if (!resource.open(QIODevice::ReadOnly)) { error_ = tr("缺少默认应用配置"); return false; }
+    if (!resource.open(QIODevice::ReadOnly)) {
+        error_ = text("缺少默认应用配置", "Missing default application configuration.");
+        return false;
+    }
     QJsonParseError parseError;
     const auto defaultsDoc = QJsonDocument::fromJson(resource.readAll(), &parseError);
-    if (parseError.error != QJsonParseError::NoError || !defaultsDoc.isObject()) { error_ = tr("默认应用配置格式错误"); return false; }
+    if (parseError.error != QJsonParseError::NoError || !defaultsDoc.isObject()) {
+        error_ = text("默认应用配置格式错误", "Invalid default application configuration format.");
+        return false;
+    }
     const QJsonObject defaults = defaultsDoc.object();
     QFile file(path_);
     if (!file.exists()) {
@@ -581,7 +600,10 @@ bool ConfigStore::load(QJsonObject &config) {
     const auto doc = QJsonDocument::fromJson(bytes, &parseError);
     if (parseError.error != QJsonParseError::NoError || !doc.isObject() || !doc.object().value(platformKey()).isObject()) {
         // A corrupt existing file must remain recoverable, never overwrite it silently.
-        error_ = tr("现有应用配置损坏，请备份并修复：%1").arg(path_); return false;
+        error_ = text("现有应用配置损坏，请备份并修复：%1",
+                      "The existing application configuration is corrupted. Back it up and repair it: %1")
+            .arg(path_);
+        return false;
     }
     config = doc.object();
     if (defaults.value("version").toInt(1) > config.value("version").toInt(1)) {
@@ -602,12 +624,15 @@ bool ConfigStore::selectApplication(const QString &category, const QString &prot
     QJsonArray items = os.value(category).toArray();
     int chosen = -1;
     for (int i = 0; i < items.size(); ++i) if (items.at(i).toObject().value("name").toString() == name) chosen = i;
-    if (chosen < 0) { error_ = tr("未找到所选应用"); return false; }
+    if (chosen < 0) { error_ = text("未找到所选应用", "Selected application not found."); return false; }
     QJsonObject item = items.at(chosen).toObject();
     if (!path.trimmed().isEmpty()) {
         item.insert("path", path.trimmed()); item.insert("is_set", true); items.replace(chosen, item);
     } else {
-        if (protocol.isEmpty() || !item.value("protocol").toArray().contains(protocol)) { error_ = tr("所选应用不支持该协议"); return false; }
+        if (protocol.isEmpty() || !item.value("protocol").toArray().contains(protocol)) {
+            error_ = text("所选应用不支持该协议", "The selected application does not support this protocol.");
+            return false;
+        }
         for (int i = 0; i < items.size(); ++i) {
             QJsonObject current = items.at(i).toObject();
             QJsonArray protocols;
@@ -621,7 +646,7 @@ bool ConfigStore::selectApplication(const QString &category, const QString &prot
     emit changed(); return true;
 }
 bool ConfigStore::clearDefaultApplication(const QString &category, const QString &protocol) {
-    if (protocol.isEmpty()) { error_ = tr("未指定协议"); return false; }
+    if (protocol.isEmpty()) { error_ = text("未指定协议", "No protocol specified."); return false; }
     QJsonObject config;
     if (!load(config)) return false;
     QJsonObject os = config.value(platformKey()).toObject();
@@ -710,14 +735,19 @@ void Launcher::launch(const QString &url) {
     const QString normalized = normalizedConnectionUrl(url);
     if (normalized.isEmpty()) {
         protocolLog(qPrintable(QStringLiteral("Launcher rejected connection URL: %1").arg(url)));
-        emit failed(tr("无效的客户端连接地址"));
+        emit failed(text("无效的客户端连接地址", "Invalid client connection address."));
         return;
     }
     ConfigStore config(nullptr, config_);
     config.applications();
     if (!config.error().isEmpty()) { protocolLog("Launcher configuration failed"); emit failed(config.error()); return; }
     const QString executable = executable_.isEmpty() ? executablePath() : executable_;
-    if (executable.isEmpty()) { protocolLog("Launcher executable not found"); emit failed(tr("未找到当前平台的协议启动器，请先构建或安装完整资源包")); return; }
+    if (executable.isEmpty()) {
+        protocolLog("Launcher executable not found");
+        emit failed(text("未找到当前平台的协议启动器，请先构建或安装完整资源包",
+                         "Protocol launcher not found for this platform. Build or install the complete resource package first."));
+        return;
+    }
     auto process = new QProcess(this);
     auto environment = QProcessEnvironment::systemEnvironment();
     environment.insert(QStringLiteral("CLIENT_APP_DATA_NAME"), ConfigStore::applicationDataName());
@@ -735,7 +765,8 @@ void Launcher::launch(const QString &url) {
         if (!*reported && (lower.contains("error:") || lower.contains("failed") || lower.contains("not configured"))) {
             *reported = true;
             protocolLog("Launcher reported an error on stderr");
-            emit failed(tr("协议启动器报告错误，请检查对应客户端的安装路径与配置"));
+            emit failed(text("协议启动器报告错误，请检查对应客户端的安装路径与配置",
+                             "The protocol launcher reported an error. Check the client installation path and configuration."));
         }
         if (buffer->size() > 4096) *buffer = buffer->right(4096);
     };
@@ -744,14 +775,15 @@ void Launcher::launch(const QString &url) {
     connect(process, &QProcess::started, this, [this] { protocolLog("Launcher process started"); emit started(); });
     connect(process, &QProcess::errorOccurred, this, [this, process, reported](QProcess::ProcessError failure) {
         protocolLog("Launcher process error");
-        if (!*reported) { *reported = true; emit failed(tr("无法运行协议启动器")); }
+        if (!*reported) { *reported = true; emit failed(text("无法运行协议启动器", "Unable to run the protocol launcher.")); }
         if (failure == QProcess::FailedToStart) { emit finished(); process->deleteLater(); }
     });
     connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             [this, process, reported, drain](int code, QProcess::ExitStatus exitStatus) {
         protocolLog(code == 0 && exitStatus == QProcess::NormalExit ? "Launcher process exited successfully" : "Launcher process exited with failure");
         drain();
-        if (!*reported && (code != 0 || exitStatus == QProcess::CrashExit)) emit failed(tr("协议启动器异常退出（%1）").arg(code));
+        if (!*reported && (code != 0 || exitStatus == QProcess::CrashExit))
+            emit failed(text("协议启动器异常退出（%1）", "The protocol launcher exited unexpectedly (%1).").arg(code));
         emit finished(); process->deleteLater();
     });
     process->start();
@@ -769,7 +801,7 @@ bool SingleInstance::start(const QStringList &args) {
     error_.clear();
     if (server_) return true;
     const QByteArray payload = QJsonDocument(QJsonArray::fromStringList(args)).toJson(QJsonDocument::Compact) + '\n';
-    if (payload.size() > MaximumMessage) { error_ = tr("启动参数过长"); return false; }
+    if (payload.size() > MaximumMessage) { error_ = text("启动参数过长", "Launch arguments are too long."); return false; }
     auto forward = [this, &payload]() {
         QLocalSocket socket;
         socket.connectToServer(name_);
@@ -785,7 +817,7 @@ bool SingleInstance::start(const QStringList &args) {
     lock_->setStaleLockTime(0);
     if (!lock_->tryLock(1500)) {
         if (forward()) return false;
-        error_ = tr("另一客户端实例正在启动或未响应"); return false;
+        error_ = text("另一客户端实例正在启动或未响应", "Another client instance is starting or is not responding."); return false;
     }
     // Only the lock holder may remove a stale server name.
     QLocalServer::removeServer(name_);

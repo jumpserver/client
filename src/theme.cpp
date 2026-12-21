@@ -4,7 +4,6 @@
 #include <QFontDatabase>
 #include <QHash>
 #include <QIconEngine>
-#include <QLocale>
 #include <QListView>
 #include <QMouseEvent>
 #include <QPainter>
@@ -367,11 +366,6 @@ void ElidedLabel::refresh() {
   }
   QLabel::setText(fontMetrics().elidedText(m_fullText, Qt::ElideRight,
                                            contentsRect().adjusted(1, 0, -1, 0).width()));
-}
-QString text(const char *zh, const char *en) {
-  const QString language = QSettings().value("appearance/language", "system").toString();
-  const bool chinese = language == "zh" || (language == "system" && QLocale::system().language() == QLocale::Chinese);
-  return QString::fromUtf8(chinese ? zh : en);
 }
 Colors colors() { return paletteColors(qApp->palette().color(QPalette::Window).lightness() < 128); }
 QIcon icon(const QString &name, const QColor &color) { return QIcon(new LineIconEngine(name, color)); }

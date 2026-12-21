@@ -106,6 +106,7 @@ private:
   QJsonObject m_pendingAsset;
   QJsonObject m_waitingDetail;
   QString m_pendingProtocol;
+  QString m_language;
   QUrl m_authorizationUrl;
   ConnectionProgress m_connectionProgress = ConnectionProgress::Idle;
   bool m_editOnly = false, m_methodsLoaded = false, m_loading = false,
