@@ -28,6 +28,16 @@ public:
 protected:
   void paintEvent(QPaintEvent *event) override;
 };
+class IconLabel : public QLabel {
+public:
+  explicit IconLabel(const QString &name, const QSize &iconSize,
+                     QWidget *parent = nullptr);
+protected:
+  void paintEvent(QPaintEvent *event) override;
+private:
+  QString m_name;
+  QSize m_iconSize;
+};
 // Label that keeps its full text available while eliding to the given width.
 class ElidedLabel : public QLabel {
 public:

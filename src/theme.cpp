@@ -341,6 +341,18 @@ void Switch::paintEvent(QPaintEvent *) {
     p.drawLine(center + QPointF(r * 0.7, -r * 0.7), center + QPointF(-r * 0.7, r * 0.7));
   }
 }
+IconLabel::IconLabel(const QString &name, const QSize &iconSize, QWidget *parent)
+    : QLabel(parent), m_name(name), m_iconSize(iconSize) {}
+void IconLabel::paintEvent(QPaintEvent *event) {
+  QLabel::paintEvent(event);
+  QPainter painter(this);
+  painter.setRenderHint(QPainter::Antialiasing);
+  const QRect target(QPoint(qMax(0, (width() - m_iconSize.width()) / 2),
+                            qMax(0, (height() - m_iconSize.height()) / 2)),
+                     m_iconSize);
+  icon(m_name).paint(&painter, target, Qt::AlignCenter,
+                     isEnabled() ? QIcon::Normal : QIcon::Disabled);
+}
 ElidedLabel::ElidedLabel(const QString &label, QWidget *parent)
     : QLabel(label, parent), m_fullText(label) {
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);

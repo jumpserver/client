@@ -542,10 +542,10 @@ SettingsDialog::SettingsDialog(ConfigStore *config, const QJsonValue &version,
     heading->setContentsMargins(8, firstSection ? 0 : 8, 0, 1);
     firstSection = false;
     heading->setSpacing(6);
-    auto *headingIcon = new QLabel(protocolColumn);
+    auto *headingIcon = new ClientTheme::IconLabel(section.icon, QSize(14, 14),
+                                                   protocolColumn);
     headingIcon->setFixedSize(14, 14);
     headingIcon->setAlignment(Qt::AlignCenter);
-    headingIcon->setPixmap(ClientTheme::icon(section.icon).pixmap(QSize(14, 14)));
     heading->addWidget(headingIcon, 0, Qt::AlignVCenter);
     auto *headingLabel =
         new QLabel(text(section.titleZh.toUtf8().constData(),
@@ -800,16 +800,19 @@ QWidget *SettingsDialog::applicationCard(const QJsonObject &item,
   outer->setSpacing(8);
   auto *header = new QHBoxLayout;
   header->setSpacing(12);
-  auto *icon = new QLabel(card);
+  const QPixmap image =
+      QPixmap(QStringLiteral(":/images/%1.png").arg(applicationImageName(name)));
+  QLabel *icon = nullptr;
+  if (image.isNull()) {
+    icon = new ClientTheme::IconLabel(sectionIcon(category), QSize(22, 22), card);
+  } else {
+    icon = new QLabel(card);
+    icon->setPixmap(image.scaled(30, 30, Qt::KeepAspectRatio,
+                                 Qt::SmoothTransformation));
+  }
   icon->setProperty("role", "appIcon");
   icon->setFixedSize(40, 40);
   icon->setAlignment(Qt::AlignCenter);
-  const QPixmap image =
-      QPixmap(QStringLiteral(":/images/%1.png").arg(applicationImageName(name)));
-  icon->setPixmap(image.isNull()
-                      ? ClientTheme::icon(sectionIcon(category)).pixmap(QSize(22, 22))
-                      : image.scaled(30, 30, Qt::KeepAspectRatio,
-                                     Qt::SmoothTransformation));
   icon->setToolTip(display);
   header->addWidget(icon, 0, Qt::AlignTop);
   auto *info = new QVBoxLayout;
