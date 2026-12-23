@@ -1,5 +1,6 @@
 #include "theme.h"
 #include "native_theme.h"
+#include "platform.h"
 #include <QApplication>
 #include <QFontDatabase>
 #include <QHash>
@@ -107,7 +108,7 @@ protected:
     if (event->type() == QEvent::Show) {
       auto *widget = qobject_cast<QWidget *>(watched);
       if (widget && widget->isWindow())
-        applyNativeWindowTheme(widget, QSettings().value("appearance/theme", "system").toString(),
+        applyNativeWindowTheme(widget, AppearanceStore::theme(),
                                ClientTheme::colors().background.lightness() < 128);
     }
     if (event->type() == QEvent::ApplicationPaletteChange && !applying &&
@@ -180,7 +181,6 @@ QColor blend(const QColor &a, const QColor &b, qreal amount) {
                          a.blueF() * (1-amount) + b.blueF() * amount);
 }
 ClientTheme::Colors paletteColors(bool dark) {
-  const QSettings settings;
   ClientTheme::Colors c;
   c.background = dark ? "#242426" : "#fafafa";
   c.panel = dark ? "#2c2c2f" : "#ffffff";
@@ -190,9 +190,7 @@ ClientTheme::Colors paletteColors(bool dark) {
   c.border = dark ? "#3c3c41" : "#e4e6ea";
   c.hover = dark ? "#333338" : "#e8e9ec";
   c.selected = dark ? "#3b3b42" : "#dddfe3";
-  c.accent = QColor(settings.value(dark ? "appearance/accentDark" : "appearance/accentLight",
-                                   dark ? "#34d399" : "#1ab394").toString());
-  if (!c.accent.isValid()) c.accent = QColor("#1ab394");
+  c.accent = AppearanceStore::accent(dark);
   c.softAccent = blend(c.panel, c.accent, dark ? 0.14 : 0.09);
   return c;
 }
@@ -399,7 +397,7 @@ void apply() {
   if (observer->applying) return;
   observer->applying = true;
   const QSettings settings;
-  const auto mode = settings.value("appearance/theme", "system").toString();
+  const auto mode = AppearanceStore::theme();
   QPalette palette = observer->systemPalette;
   const bool dark = mode == "dark" || (mode == "system" && palette.color(QPalette::Window).lightness() < 128);
   const auto c = paletteColors(dark);

@@ -113,6 +113,30 @@ bool saveWindowsConfig(const QString &path, const QByteArray &bytes, QString *er
     return false;
 }
 #endif
+
+bool saveJsonFile(const QString &path, const QByteArray &bytes,
+                  QString *error) {
+    if (!QDir().mkpath(QFileInfo(path).absolutePath())) {
+        setError(error, text("无法创建应用配置目录",
+                             "Unable to create the application configuration directory."));
+        return false;
+    }
+#ifdef Q_OS_WIN
+    return saveWindowsConfig(path, bytes, error);
+#else
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        setError(error, file.errorString());
+        return false;
+    }
+    file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    if (file.write(bytes) != bytes.size() || !file.commit()) {
+        setError(error, file.errorString());
+        return false;
+    }
+    return true;
+#endif
+}
 #ifdef Q_OS_MACOS
 CFMutableDictionaryRef credentialQuery(const QString &key) {
     auto query = CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks,
@@ -134,6 +158,84 @@ const SecretSchema CredentialSchema = {
     {{"key", SECRET_SCHEMA_ATTRIBUTE_STRING}, {nullptr, SECRET_SCHEMA_ATTRIBUTE_STRING}}
 };
 #endif
+
+constexpr auto DefaultTheme = "system";
+constexpr auto DefaultAccentLight = "#1ab394";
+constexpr auto DefaultAccentDark = "#34d399";
+
+struct AppearanceState {
+    bool initialized = false;
+    bool backupBeforeSave = false;
+    QString path;
+    AppearanceStore::Values values;
+    QString error;
+};
+
+AppearanceState &appearanceState() {
+    static AppearanceState state;
+    return state;
+}
+
+AppearanceStore::Values defaultAppearanceValues() {
+    return {QString::fromLatin1(DefaultTheme), QColor(DefaultAccentLight),
+            QColor(DefaultAccentDark)};
+}
+
+QString normalizedTheme(const QString &theme) {
+    return theme == QLatin1String("system") || theme == QLatin1String("light") ||
+                   theme == QLatin1String("dark")
+               ? theme
+               : QString::fromLatin1(DefaultTheme);
+}
+
+QColor normalizedColor(const QString &value, const QColor &fallback) {
+    static const QRegularExpression pattern(
+        QStringLiteral("^#[0-9A-Fa-f]{6}$"));
+    if (!pattern.match(value).hasMatch()) return fallback;
+    const QColor color(value);
+    return color.isValid() ? color : fallback;
+}
+
+bool writeAppearanceState(const AppearanceStore::Values &values,
+                          const QString &path, QString *error) {
+    QJsonObject root;
+    root.insert(QStringLiteral("version"), 1);
+    root.insert(QStringLiteral("theme"), values.theme);
+    root.insert(QStringLiteral("accentLight"), values.accentLight.name());
+    root.insert(QStringLiteral("accentDark"), values.accentDark.name());
+    return saveJsonFile(path,
+                        QJsonDocument(root).toJson(QJsonDocument::Indented),
+                        error);
+}
+
+bool backupInvalidAppearance(AppearanceState &state, QString *error) {
+    if (!state.backupBeforeSave || !QFileInfo::exists(state.path)) return true;
+    const QString stamp =
+        QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+    QString backup = state.path + QStringLiteral(".invalid-") + stamp;
+    for (int index = 2; QFileInfo::exists(backup); ++index)
+        backup = state.path + QStringLiteral(".invalid-") + stamp +
+                 QStringLiteral("-%1").arg(index);
+    if (!QFile::rename(state.path, backup)) {
+        setError(error,
+                 text("无法备份损坏的外观配置：%1",
+                      "Unable to back up the invalid appearance configuration: %1")
+                     .arg(state.path));
+        return false;
+    }
+    state.backupBeforeSave = false;
+    return true;
+}
+
+bool persistAppearance(const AppearanceStore::Values &values, QString *error) {
+    auto &state = appearanceState();
+    if (!state.initialized) AppearanceStore::initialize();
+    if (!backupInvalidAppearance(state, error)) return false;
+    if (!writeAppearanceState(values, state.path, error)) return false;
+    state.values = values;
+    state.error.clear();
+    return true;
+}
 }
 
 namespace {
@@ -504,6 +606,100 @@ QString ConfigStore::configPath() {
 QString ConfigStore::configDirectory() {
     return QFileInfo(configPath()).absolutePath();
 }
+bool AppearanceStore::initialize(const QString &configPath) {
+    auto &state = appearanceState();
+    const QString configFile =
+        configPath.isEmpty() ? ConfigStore::configPath() : configPath;
+    const QString path =
+        QDir(QFileInfo(configFile).absolutePath()).filePath(QStringLiteral("appearance.json"));
+    if (state.initialized && state.path == path)
+        return state.error.isEmpty();
+
+    state = AppearanceState{};
+    state.initialized = true;
+    state.path = path;
+    state.values = defaultAppearanceValues();
+    if (QFileInfo::exists(path)) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            state.backupBeforeSave = true;
+            state.error = text("无法读取外观配置：%1",
+                               "Unable to read the appearance configuration: %1")
+                              .arg(path);
+            return false;
+        }
+        QJsonParseError parseError;
+        const auto document =
+            QJsonDocument::fromJson(file.readAll(), &parseError);
+        if (parseError.error != QJsonParseError::NoError ||
+            !document.isObject()) {
+            state.backupBeforeSave = true;
+            state.error = text("外观配置损坏，请备份并修复：%1",
+                               "The appearance configuration is corrupted. Back it up and repair it: %1")
+                              .arg(path);
+            return false;
+        }
+        const QJsonObject object = document.object();
+        state.values.theme = normalizedTheme(
+            object.value(QStringLiteral("theme"))
+                .toString(QString::fromLatin1(DefaultTheme)));
+        state.values.accentLight = normalizedColor(
+            object.value(QStringLiteral("accentLight")).toString(),
+            state.values.accentLight);
+        state.values.accentDark = normalizedColor(
+            object.value(QStringLiteral("accentDark")).toString(),
+            state.values.accentDark);
+        return true;
+    }
+
+    return true;
+}
+QString AppearanceStore::filePath() {
+    auto &state = appearanceState();
+    if (!state.initialized) initialize();
+    return state.path;
+}
+AppearanceStore::Values AppearanceStore::values() {
+    auto &state = appearanceState();
+    if (!state.initialized) initialize();
+    return state.values;
+}
+QString AppearanceStore::theme() {
+    return values().theme;
+}
+QColor AppearanceStore::accent(bool dark) {
+    const Values current = values();
+    return dark ? current.accentDark : current.accentLight;
+}
+QColor AppearanceStore::defaultAccent(bool dark) {
+    return QColor(dark ? DefaultAccentDark : DefaultAccentLight);
+}
+bool AppearanceStore::setTheme(const QString &theme, QString *error) {
+    if (theme != QLatin1String("system") && theme != QLatin1String("light") &&
+        theme != QLatin1String("dark")) {
+        setError(error, text("无效的主题模式", "Invalid theme mode"));
+        return false;
+    }
+    Values updated = values();
+    updated.theme = theme;
+    return persistAppearance(updated, error);
+}
+bool AppearanceStore::setAccent(bool dark, const QColor &color, QString *error) {
+    if (!color.isValid()) {
+        setError(error, text("无效的主题颜色", "Invalid theme color"));
+        return false;
+    }
+    Values updated = values();
+    const QColor normalized(color.name());
+    if (dark)
+        updated.accentDark = normalized;
+    else
+        updated.accentLight = normalized;
+    return persistAppearance(updated, error);
+}
+QString AppearanceStore::error() {
+    return appearanceState().error;
+}
 QJsonObject ConfigStore::merge(const QJsonObject &user, const QJsonObject &defaults) {
     QJsonObject result = defaults;
     for (const QString &os : {QStringLiteral("windows"), QStringLiteral("macos"), QStringLiteral("linux")}) {
@@ -544,20 +740,8 @@ QJsonObject ConfigStore::merge(const QJsonObject &user, const QJsonObject &defau
     return result;
 }
 bool ConfigStore::save(const QJsonObject &config) {
-    if (!QDir().mkpath(QFileInfo(path_).absolutePath())) {
-        error_ = text("无法创建应用配置目录", "Unable to create the application configuration directory.");
-        return false;
-    }
     const QByteArray bytes = QJsonDocument(config).toJson(QJsonDocument::Indented);
-#ifdef Q_OS_WIN
-    return saveWindowsConfig(path_, bytes, &error_);
-#else
-    QSaveFile file(path_);
-    if (!file.open(QIODevice::WriteOnly)) { error_ = file.errorString(); return false; }
-    file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-    if (file.write(bytes) != bytes.size() || !file.commit()) { error_ = file.errorString(); return false; }
-    return true;
-#endif
+    return saveJsonFile(path_, bytes, &error_);
 }
 bool ConfigStore::load(QJsonObject &config) {
     error_.clear();

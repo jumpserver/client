@@ -289,8 +289,15 @@ SettingsDialog::SettingsDialog(ConfigStore *config, const QJsonValue &version,
     field->setMinimumWidth(260);
     field->setMaximumWidth(260);
   };
+  auto showSaveError = [this](const QString &error) {
+    ClientTheme::MessageBox warning(this);
+    warning.setWindowTitle(text("保存失败", "Save failed"));
+    warning.setText(error);
+    warning.exec();
+  };
   auto addChoice = [this,
-                    alignChoiceField](QFormLayout *form, const QString &label,
+                    alignChoiceField,
+                    showSaveError](QFormLayout *form, const QString &label,
                                 const QString &key,
                                 const QList<QPair<QString, QString>> &choices,
                                 const QString &fallback) {
@@ -299,13 +306,31 @@ SettingsDialog::SettingsDialog(ConfigStore *config, const QJsonValue &version,
     combo->setMinimumHeight(34);
     for (const auto &p : choices)
       combo->addItem(p.first, p.second);
-    int idx = combo->findData(QSettings().value(key, fallback));
+    const QString current =
+        key == QLatin1String("appearance/theme")
+            ? AppearanceStore::theme()
+            : QSettings().value(key, fallback).toString();
+    int idx = combo->findData(current);
     combo->setCurrentIndex(qMax(0, idx));
     form->addRow(label, combo);
     alignChoiceField(form, combo);
     connect(combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-            [this, combo, key] {
-              QSettings().setValue(key, combo->currentData());
+            [this, combo, key, showSaveError] {
+              if (key == QLatin1String("appearance/theme")) {
+                QString error;
+                if (!AppearanceStore::setTheme(
+                        combo->currentData().toString(), &error)) {
+                  const QSignalBlocker blocker(combo);
+                  combo->setCurrentIndex(qMax(
+                      0, combo->findData(AppearanceStore::theme())));
+                  showSaveError(error);
+                  return;
+                }
+                if (auto *label = findChild<QLabel *>("appearanceError"))
+                  label->hide();
+              } else {
+                QSettings().setValue(key, combo->currentData());
+              }
               emit preferencesChanged();
             });
     return combo;
@@ -415,22 +440,39 @@ SettingsDialog::SettingsDialog(ConfigStore *config, const QJsonValue &version,
           });
   for (const auto &mode : QStringList{"Light", "Dark"}) {
     auto *button = new QPushButton(text("选择颜色…", "Choose color…"), this);
-    const QString key = "appearance/accent" + mode;
+    const bool dark = mode == QLatin1String("Dark");
+    const QColor defaultColor = AppearanceStore::defaultAccent(dark);
+    auto saveColor = [this, dark, showSaveError](const QColor &color) {
+      QString error;
+      if (!AppearanceStore::setAccent(dark, color, &error)) {
+        showSaveError(error);
+        return;
+      }
+      if (auto *label = findChild<QLabel *>("appearanceError"))
+        label->hide();
+      emit preferencesChanged();
+    };
+    connect(button, &QPushButton::clicked, this,
+            [this, dark, defaultColor, saveColor] {
+      QColorDialog dialog(AppearanceStore::accent(dark), this);
+#ifdef Q_OS_MACOS
+      dialog.setOption(QColorDialog::DontUseNativeDialog);
+#endif
+      QColorDialog::setCustomColor(0, defaultColor);
+      if (dialog.exec() == QColorDialog::Accepted)
+        saveColor(dialog.selectedColor());
+    });
     a->addRow(mode == "Light" ? text("浅色主题色", "Light accent")
                               : text("深色主题色", "Dark accent"),
               button);
     alignField(a, button);
-    connect(button, &QPushButton::clicked, this, [this, key, mode] {
-      QColor color = QColorDialog::getColor(
-          QColor(QSettings()
-                     .value(key, mode == "Light" ? "#1ab394" : "#34d399")
-                     .toString()),
-          this);
-      if (color.isValid()) {
-        QSettings().setValue(key, color.name());
-        emit preferencesChanged();
-      }
-    });
+  }
+  if (!AppearanceStore::error().isEmpty()) {
+    auto *error = new QLabel(AppearanceStore::error(), appearance);
+    error->setObjectName("appearanceError");
+    error->setWordWrap(true);
+    error->setProperty("role", "validation");
+    a->addRow(error);
   }
   auto *remote = new QFrame;
   remote->setObjectName("remoteSettingsForm");

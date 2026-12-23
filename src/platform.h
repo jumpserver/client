@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QByteArray>
+#include <QColor>
 #include <QJsonObject>
 #include <QNetworkProxy>
 #include <QStringList>
@@ -53,6 +54,25 @@ private:
     bool load(QJsonObject &config);
     bool save(const QJsonObject &config);
     QString path_, error_;
+};
+
+class AppearanceStore {
+public:
+    struct Values {
+        QString theme;
+        QColor accentLight;
+        QColor accentDark;
+    };
+    static bool initialize(const QString &configPath = QString());
+    static QString filePath();
+    static Values values();
+    static QString theme();
+    static QColor accent(bool dark);
+    static QColor defaultAccent(bool dark);
+    static bool setTheme(const QString &theme, QString *error = nullptr);
+    static bool setAccent(bool dark, const QColor &color,
+                          QString *error = nullptr);
+    static QString error();
 };
 
 class Launcher : public QObject {

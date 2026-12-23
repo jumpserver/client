@@ -149,6 +149,8 @@ int main(int argc, char **argv)
         return 0;
     }
     ConfigStore config(nullptr, smoke ? smokeDirectory.filePath("config.json") : QString());
+    AppearanceStore::initialize(
+        smoke ? smokeDirectory.filePath("config.json") : QString());
     AppService service;
     Launcher launcher;
     MainWindow window(&service, &config, &launcher);
