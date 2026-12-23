@@ -68,7 +68,7 @@
   },
   "mainBinaryName": "JumpServerClient",
   "productName": "JumpServerClient",
-  "version": "4.1.7",
+  "version": "4.2.0",
   "identifier": "com.jumpserver.client",
   "plugins": {
     "deep-link": {

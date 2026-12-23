@@ -2,7 +2,7 @@ export default defineAppConfig({
   app: {
     name: "JumpServer Client",
     author: "JumpServer",
-    version: "4.1.7",
+    version: "4.2.0",
     repo: "https://github.com/jumpserver/clients"
   },
   componentsConfig: {
