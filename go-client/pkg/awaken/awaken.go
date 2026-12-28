@@ -75,6 +75,9 @@ func getDatabaseArgFormat(r *Rouse, appItem *config.AppItem) string {
 	if appItem.Name == "dbeaver" && r.Protocol == "oracle" && r.ConnectOptions.UseSysDBA {
 		argFormat += "|authProp.oracle.logon-as=sysdba"
 	}
+	if appItem.Name == "dbeaver" && r.Protocol == "sqlserver" {
+		argFormat += "|prop.encrypt=false|prop.trustServerCertificate=true"
+	}
 	return argFormat
 }
 
