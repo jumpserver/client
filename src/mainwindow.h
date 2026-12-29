@@ -38,6 +38,7 @@ protected:
   void closeEvent(QCloseEvent *) override;
   void changeEvent(QEvent *) override;
   void showEvent(QShowEvent *) override;
+  bool eventFilter(QObject *, QEvent *) override;
 
 private:
   enum class ConnectionProgress { Idle, Permissions, Connecting, Launching };
@@ -62,6 +63,8 @@ private:
   void showConnectionApproval();
   void closeConnectionApproval();
   void updateSessionUi();
+  void setProfileText(const QString &);
+  void updateProfileElision();
   void updateLoginState();
   void updateSelectionUi();
   void switchSite(const QString &);
@@ -107,6 +110,7 @@ private:
   QJsonObject m_waitingDetail;
   QString m_pendingProtocol;
   QString m_language;
+  QString m_profileText;
   QUrl m_authorizationUrl;
   ConnectionProgress m_connectionProgress = ConnectionProgress::Idle;
   bool m_editOnly = false, m_methodsLoaded = false, m_loading = false,

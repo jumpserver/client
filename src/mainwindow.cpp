@@ -969,6 +969,7 @@ void MainWindow::buildUi() {
   m_profile->setObjectName("profileLabel");
   m_profile->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   m_profile->setProperty("role", "caption");
+  m_profile->installEventFilter(this);
   profileRow->addWidget(m_profile, 1);
   m_logout = iconButton("logout", "signOut");
   profileRow->addWidget(m_logout);
@@ -2019,18 +2020,42 @@ void MainWindow::updateSessionUi() {
   m_organizations->setVisible(
       active && m_organizations->count() > 1 &&
       m_publicSettings.value("XPACK_LICENSE_IS_VALID").toBool());
-  m_profile->setText(active ? m_profileData["name"].toString(
-                                  m_profileData["username"].toString()) +
-                                  "\n" + m_service->site()
-                            : text("尚未登录", "Not signed in"));
-  m_profile->setToolTip(m_profile->text());
+  const QString profileText =
+      active ? m_profileData["name"].toString(
+                   m_profileData["username"].toString()) +
+                   "\n" + m_service->site()
+             : text("尚未登录", "Not signed in");
+  setProfileText(profileText);
+  m_profile->setToolTip(profileText);
   auto *avatar = findChild<QPushButton *>("avatar");
-  avatar->setAccessibleName(active ? m_profile->text() : text("账户与站点", "Account and sites"));
+  avatar->setAccessibleName(active ? profileText : text("账户与站点", "Account and sites"));
   avatar->setToolTip(avatar->accessibleName().toHtmlEscaped().replace('\n', "<br>") +
       "<br>" + text("点击打开录像工具", "Click for recording tools"));
   if (!m_restoring && !active && isVisible() && !QCoreApplication::arguments().contains("--smoke-test") &&
       !QSettings().value("guides/recordingSettingsV2", false).toBool())
     QTimer::singleShot(0, this, [this] { showFeatureGuide(true); });
+}
+bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+  if (watched == m_profile && event->type() == QEvent::Resize)
+    updateProfileElision();
+  return QMainWindow::eventFilter(watched, event);
+}
+void MainWindow::setProfileText(const QString &profileText) {
+  m_profileText = profileText;
+  updateProfileElision();
+}
+void MainWindow::updateProfileElision() {
+  if (!m_profile) return;
+  const int width = m_profile->contentsRect().width();
+  if (width <= 0) {
+    m_profile->setText(m_profileText);
+    return;
+  }
+  QStringList lines = m_profileText.split(QLatin1Char('\n'));
+  const QFontMetrics metrics(m_profile->font());
+  for (QString &line : lines)
+    line = metrics.elidedText(line, Qt::ElideRight, width);
+  m_profile->setText(lines.join(QLatin1Char('\n')));
 }
 void MainWindow::updateLoginState() {
   const bool pending = m_service->loginPending();
