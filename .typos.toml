@@ -3,6 +3,13 @@ iterm = "iterm"
 devlop = "devlop"
 reqest = "reqest"
 
+# Rust crate name and the ISO base media track box identifier.
+[default.extend-identifiers]
+flate2 = "flate2"
+trak = "trak"
+trak_p = "trak_p"
+trak_pos = "trak_pos"
+
 [files]
 extend-exclude = [
   "frontend/public",
