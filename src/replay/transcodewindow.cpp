@@ -126,7 +126,11 @@ struct TranscodeWindow::Private {
     for (int i = 0; i < maxConcurrency; ++i) workers.emplace_back(std::make_unique<Task>(w));
     w->setObjectName("replayTranscodeWindow");
     w->setProperty("replayPage", true);
-    w->setWindowFlag(Qt::WindowContextHelpButtonHint, false);
+    auto flags = w->windowFlags() | Qt::WindowMaximizeButtonHint;
+#ifdef Q_OS_MACOS
+    flags |= Qt::CustomizeWindowHint;
+#endif
+    w->setWindowFlags(flags & ~(Qt::WindowContextHelpButtonHint | Qt::WindowMinimizeButtonHint));
     w->setAcceptDrops(true);
     w->resize(1080, 720);
     w->setMinimumSize(730, 520);

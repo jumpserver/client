@@ -212,7 +212,11 @@ struct Window::Private {
   explicit Private(Window *window) : w(window), importer(w), renderer(w) {
     w->setObjectName("offlineReplayWindow");
     w->setProperty("replayPage", true);
-    w->setWindowFlag(Qt::WindowContextHelpButtonHint, false);
+    auto flags = w->windowFlags() | Qt::WindowMaximizeButtonHint;
+#ifdef Q_OS_MACOS
+    flags |= Qt::CustomizeWindowHint;
+#endif
+    w->setWindowFlags(flags & ~(Qt::WindowContextHelpButtonHint | Qt::WindowMinimizeButtonHint));
     w->setAcceptDrops(true);
     w->resize(1250, 740);
     w->setMinimumSize(760, 520);
