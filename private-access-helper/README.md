@@ -30,6 +30,8 @@ sudo ./install-macos.sh "$build_dir/jms-private-access-helper" ./private-access.
 
 在企业版服务端执行 `./jmsctl.sh private-access setup GROUP_UUID` 后，只分发 `VOLUME_DIR/jumpgate/private-access/client.json`（从旧版升级的站点沿用 `jumpwaf` 目录），本地保存为 `private-access.json`。核验服务器公钥、认证域名和目标地址后再安装。不要复制同目录的 `core.json`、TLS 私钥或网关密钥。
 
+UDP 入口应使用地址池外的 IPv4，回环和链路本地地址不可用。连通性检查优先采用 Core 返回的剩余秒数，仍兼容只返回 `expires_at` 的旧版。助手仅接受 1 到 300 秒的租约。
+
 示例配置中的地址仅用于说明。将示例公钥替换为网关公布的 WireGuard 公钥，公网认证域和私网服务都需部署包含相应 DNS 或 IP SAN 的有效 TLS 证书。服务端单 VIP 模式目前使用私有 IPv4 地址，服务地址按示例直接使用该 IP。
 
 ```json
