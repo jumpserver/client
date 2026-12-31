@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/jumpserver/client/private-access-helper/internal/peer"
+	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun/netstack"
 )
@@ -66,10 +67,27 @@ func run() (err error) {
 	if token == "" {
 		return errors.New("empty token")
 	}
-	return check(p, token)
+	return check(p, token, p.Bind())
 }
 
-func check(p peer.Profile, token string) (err error) {
+// Subtract the entire round trip. Older Core versions return only expires_at.
+func leaseTTL(ttl *int, expires, started time.Time, date string) int {
+	if expires.IsZero() {
+		return 0
+	}
+	if ttl != nil {
+		if *ttl < 1 || *ttl > 300 {
+			return 0
+		}
+		return int((time.Duration(*ttl)*time.Second - time.Since(started)).Seconds())
+	}
+	if server, err := http.ParseTime(date); err == nil {
+		return int((expires.Sub(server) - time.Since(started)).Seconds())
+	}
+	return int(time.Until(expires).Seconds())
+}
+
+func check(p peer.Profile, token string, bind conn.Bind) (err error) {
 	auth, err := url.Parse(p.AuthOrigin)
 	if err != nil || auth.Scheme != "https" || auth.User != nil || auth.Host == "" || auth.Path != "" || auth.RawQuery != "" || auth.Fragment != "" || p.ServiceOrigin != "https://"+p.VIP.String() {
 		return errors.New("expected a public HTTPS origin and a private HTTPS VIP")
@@ -91,6 +109,7 @@ func check(p peer.Profile, token string) (err error) {
 	if err != nil {
 		return err
 	}
+	started := time.Now()
 	res, err := api(c, "POST", p.AuthOrigin+leasePath, token, body)
 	if err != nil {
 		return err
@@ -112,11 +131,13 @@ func check(p peer.Profile, token string) (err error) {
 		Key      string         `json:"server_public_key"`
 		Service  string         `json:"service_url"`
 		Expires  time.Time      `json:"expires_at"`
+		TTL      *int           `json:"ttl_seconds"`
 	}
 	if err = json.NewDecoder(io.LimitReader(res.Body, 8192)).Decode(&lease); err != nil {
 		return err
 	}
-	if err = p.Validate(peer.Grant{Address: lease.Address, TTL: int(time.Until(lease.Expires).Seconds())}); err != nil {
+	ttl := leaseTTL(lease.TTL, lease.Expires, started, res.Header.Get("Date"))
+	if err = p.Validate(peer.Grant{Address: lease.Address, TTL: ttl}); err != nil {
 		return err
 	}
 	if lease.Endpoint != p.Endpoint || lease.Key != p.ServerKey || lease.Service != p.ServiceOrigin || len(lease.Allowed) != 1 || lease.Allowed[0] != p.VIP.String()+"/32" {
@@ -127,7 +148,7 @@ func check(p peer.Profile, token string) (err error) {
 	if err != nil {
 		return err
 	}
-	d := device.NewDevice(nic, p.Bind(), device.NewLogger(device.LogLevelSilent, ""))
+	d := device.NewDevice(nic, bind, device.NewLogger(device.LogLevelSilent, ""))
 	defer d.Close()
 	if err = p.Configure(d, key); err != nil {
 		return err

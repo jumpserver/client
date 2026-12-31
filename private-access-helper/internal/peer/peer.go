@@ -41,7 +41,7 @@ func (p Profile) usable(ip netip.Addr) bool {
 func (p Profile) Validate(g Grant) error {
 	ep := p.Endpoint.Addr()
 	if !p.usable(p.VIP) || !ep.Is4() || ep.As4()[0] == 0 || ep.As4()[0] >= 224 ||
-		p.Endpoint.Port() == 0 || p.ClientPool.Contains(ep) ||
+		ep.IsLoopback() || ep.IsLinkLocalUnicast() || p.Endpoint.Port() == 0 || p.ClientPool.Contains(ep) ||
 		p.ServiceOrigin != "https://"+p.VIP.String() {
 		return errors.New("invalid local private-access profile")
 	}

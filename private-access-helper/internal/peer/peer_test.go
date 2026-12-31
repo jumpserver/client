@@ -42,7 +42,8 @@ func TestProfileBoundaries(t *testing.T) {
 			t.Errorf("accepted pool %s", cidr)
 		}
 	}
-	for _, endpoint := range []string{"0.0.0.0:443", "0.1.2.3:443", "10.203.77.5:443", "[::1]:443", "224.0.0.1:443", "240.1.2.3:443", "192.0.2.17:0"} {
+	for _, endpoint := range []string{"0.0.0.0:443", "0.1.2.3:443", "10.203.77.5:443", "[::1]:443",
+		"127.0.0.2:443", "169.254.0.1:443", "224.0.0.1:443", "240.1.2.3:443", "192.0.2.17:0"} {
 		invalid := p
 		invalid.Endpoint = netip.MustParseAddrPort(endpoint)
 		if invalid.Validate(grant) == nil {
